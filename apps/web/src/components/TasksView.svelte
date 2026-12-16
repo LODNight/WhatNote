@@ -35,9 +35,12 @@
   import {
     WEEKDAY_LABELS,
     buildMonthGrid,
+    clearGcalCaches,
     formatMonthLabel,
-    getCachedMonthEvents,
+    getCachedCalendars,
+    getCachedMonthEntry,
     getMonthFetchBounds,
+    saveCachedCalendars,
     saveCachedMonthEvents,
     toMonthKey
   } from '../lib/calendar-grid';
@@ -74,15 +77,14 @@
   let syncing = $state(false);
   let syncError = $state('');
 
-  let calendars = $state<GcalCalendarItem[]>([]);
+  let calendars = $state<GcalCalendarItem[]>(getCachedCalendars());
   let selectedCalendarId = $state('primary');
-  let gcalEvents = $state<GcalEventItem[]>(
-    getCachedMonthEvents('primary', toMonthKey(initY, initM - 1))
-  );
+  const initialCacheEntry = getCachedMonthEntry('primary', toMonthKey(initY, initM - 1));
+  let gcalEvents = $state<GcalEventItem[]>(initialCacheEntry?.events ?? []);
+  let lastSyncedAt = $state<number | null>(initialCacheEntry?.syncedAt ?? null);
 
-  // Non-reactive sync guards (avoid triggering $effect loops)
+  // Non-reactive abort handle
   let activeAbort: AbortController | null = null;
-  let lastSyncStamp = 0;
 
   // Unified Create / Edit Modal
   let modalOpen = $state(false);
@@ -171,7 +173,7 @@
     calId: string,
     year: number,
     month0: number,
-    silent = false
+    forceCalendarList = false
   ) {
     if (activeAbort) activeAbort.abort();
     const controller = new AbortController();
@@ -179,26 +181,27 @@
 
     const key = toMonthKey(year, month0);
     syncing = true;
-    if (!silent) syncError = '';
+    syncError = '';
 
     try {
       const { minIso, maxIso } = getMonthFetchBounds(year, month0);
-      // Fetch calendar list (if not loaded yet) AND month events in parallel!
-      const needCals = untrack(() => calendars.length === 0);
+      const needCals = forceCalendarList || untrack(() => calendars.length === 0);
       const [fetchedEvents, fetchedCals] = await Promise.all([
         listEvents(activeToken, calId, minIso, maxIso, controller.signal),
         needCals ? listCalendars(activeToken) : Promise.resolve(null)
       ]);
 
       if (controller.signal.aborted) return;
-      if (fetchedCals) calendars = fetchedCals;
+      if (fetchedCals) {
+        calendars = fetchedCals;
+        saveCachedCalendars(fetchedCals);
+      }
       gcalEvents = fetchedEvents;
-      saveCachedMonthEvents(calId, key, fetchedEvents);
-      lastSyncStamp = Date.now();
+      const saved = saveCachedMonthEvents(calId, key, fetchedEvents);
+      lastSyncedAt = saved.syncedAt;
     } catch (err) {
       if (controller.signal.aborted) return;
-      const msg = err instanceof Error ? err.message : 'Không đồng bộ được Google Calendar.';
-      if (!silent) syncError = msg;
+      syncError = err instanceof Error ? err.message : 'Không đồng bộ được Google Calendar.';
       if (!getStoredToken()) {
         tokenState = null;
       }
@@ -213,7 +216,8 @@
     void loadLocalTasks();
   });
 
-  // Strictly track ONLY (selectedCalendarId, viewYear, viewMonth0, token) and untrack the async body!
+  // Cache-first, fetch-once per (calendarId, monthKey):
+  // If already cached locally -> 0 network calls! Only fetch automatically if never cached yet.
   $effect(() => {
     const cal = selectedCalendarId;
     const y = viewYear;
@@ -222,7 +226,14 @@
     const key = toMonthKey(y, m0);
 
     untrack(() => {
-      gcalEvents = getCachedMonthEvents(cal, key);
+      const cached = getCachedMonthEntry(cal, key);
+      if (cached) {
+        gcalEvents = cached.events;
+        lastSyncedAt = cached.syncedAt;
+        return;
+      }
+      gcalEvents = [];
+      lastSyncedAt = null;
       if (token) {
         void syncGoogleMonth(token, cal, y, m0, false);
       }
@@ -236,23 +247,11 @@
     };
   });
 
-  // Throttled background refresh (at most once per 60s when returning to tab)
-  $effect(() => {
-    if (typeof document === 'undefined') return;
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (Date.now() - lastSyncStamp < 60_000) return;
-      const fresh = getStoredToken();
-      if (fresh?.accessToken) {
-        if (fresh.accessToken !== tokenState?.accessToken) {
-          tokenState = fresh;
-        }
-        void syncGoogleMonth(fresh.accessToken, selectedCalendarId, viewYear, viewMonth0, true);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  });
+  function formatSyncClock(ts: number | null): string {
+    if (!ts) return '';
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
 
   function shiftMonth(delta: number) {
     const dt = new Date(viewYear, viewMonth0 + delta, 1);
@@ -314,14 +313,16 @@
     if (tokenState?.accessToken) {
       revokeGoogleAccess(tokenState.accessToken);
     }
+    clearGcalCaches();
     tokenState = null;
     hadPreviousSession = false;
     savedEmailHint = '';
     calendars = [];
     gcalEvents = [];
+    lastSyncedAt = null;
     if (detail?.type === 'event') detail = null;
     syncError = '';
-    onNotify?.('Đã ngắt kết nối Google Calendar.');
+    onNotify?.('Đã ngắt kết nối và xóa bộ nhớ đệm Google Calendar.');
   }
 
   // --- Modal Helpers ---
@@ -547,16 +548,20 @@
               {/each}
             </select>
           {/if}
-          <span class="wn-badge wn-badge-local" title="Đồng bộ 2 chiều Google Calendar">
-            {syncing ? '↻ Đang đồng bộ...' : '● Google Calendar'}
+          <span class="wn-badge wn-badge-local" title="Chỉ gọi API 1 lần và lưu cache cục bộ; bấm ↻ khi muốn tải mới">
+            {syncing
+              ? '↻ Đang tải...'
+              : lastSyncedAt
+                ? `● Google (${formatSyncClock(lastSyncedAt)})`
+                : '● Google Calendar'}
           </span>
           <button
             type="button"
             class="wn-btn wn-btn-sm"
             onclick={() =>
-              tokenState && syncGoogleMonth(tokenState.accessToken, selectedCalendarId, viewYear, viewMonth0)}
+              tokenState && syncGoogleMonth(tokenState.accessToken, selectedCalendarId, viewYear, viewMonth0, true)}
             disabled={syncing}
-            title="Đồng bộ ngay"
+            title="Đồng bộ thủ công từ Google Calendar"
           >
             ↻
           </button>

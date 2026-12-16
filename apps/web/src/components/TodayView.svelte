@@ -23,7 +23,11 @@
     listEvents,
     type GcalEventItem
   } from '../lib/gcal-api';
-  import { getCachedMonthEvents } from '../lib/calendar-grid';
+  import {
+    getCachedMonthEntry,
+    getMonthFetchBounds,
+    saveCachedMonthEvents
+  } from '../lib/calendar-grid';
 
   let {
     onNavigate,
@@ -53,26 +57,24 @@
     goals = g;
     transactions = tx;
 
-    const cachedToday = getCachedMonthEvents('primary', currentMonth).filter(
-      (ev) => getEventDateKey(ev) === today
-    );
+    const cachedEntry = getCachedMonthEntry('primary', currentMonth);
     const token = getStoredToken();
     gcalConnected = Boolean(token);
-    if (cachedToday.length > 0) {
-      gcalTodayEvents = cachedToday;
-    }
-    if (token) {
+
+    if (cachedEntry) {
+      // Cache-first: 0 network calls if this month is already cached!
+      gcalTodayEvents = cachedEntry.events.filter((ev) => getEventDateKey(ev) === today);
+    } else if (token) {
       try {
-        gcalTodayEvents = await listEvents(
-          token.accessToken,
-          'primary',
-          `${today}T00:00:00+07:00`,
-          `${today}T23:59:59+07:00`
-        );
+        const [y, m] = today.split('-').map(Number);
+        const { minIso, maxIso } = getMonthFetchBounds(y, m - 1);
+        const monthEvents = await listEvents(token.accessToken, 'primary', minIso, maxIso);
+        saveCachedMonthEvents('primary', currentMonth, monthEvents);
+        gcalTodayEvents = monthEvents.filter((ev) => getEventDateKey(ev) === today);
       } catch {
-        gcalTodayEvents = cachedToday;
+        gcalTodayEvents = [];
       }
-    } else if (cachedToday.length === 0) {
+    } else {
       gcalTodayEvents = [];
     }
   }
