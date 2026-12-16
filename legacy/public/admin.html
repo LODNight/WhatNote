@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thư Viện Lưu Trữ Admin — WhatNote</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link href="/css/admin-book.css" rel="stylesheet" />
+</head>
+<body>
+  <div class="library-shell">
+    <!-- Left Hardcover Book Spine Navigation -->
+    <aside class="library-spine" aria-label="Mục lục thư viện lưu trữ">
+      <div class="spine-brand">
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <i class="bi bi-book-half fs-4 text-warning"></i>
+          <h1 class="spine-brand-title">Sổ Lưu Trữ</h1>
+        </div>
+        <div class="spine-brand-sub">Archival Classroom Ledger</div>
+      </div>
+
+      <nav class="spine-nav" id="shelfNav">
+        <div class="spine-section-label">Kệ phân loại theo nhánh</div>
+        <button type="button" class="spine-item active" data-shelf="web">
+          <span class="d-inline-flex align-items-center gap-2"><i class="bi bi-globe2"></i><span>Kệ Lớp Web</span></span>
+          <span class="spine-badge" id="badgeShelfWeb">0</span>
+        </button>
+        <button type="button" class="spine-item" data-shelf="app">
+          <span class="d-inline-flex align-items-center gap-2"><i class="bi bi-window-stack"></i><span>Kệ Lớp App (PyQt)</span></span>
+          <span class="spine-badge" id="badgeShelfApp">0</span>
+        </button>
+        <button type="button" class="spine-item" data-shelf="gamemaker" disabled title="Nhánh GameMaker đang tạm pending">
+          <span class="d-inline-flex align-items-center gap-2"><i class="bi bi-controller"></i><span>Kệ GameMaker</span></span>
+          <span class="spine-badge">Pending</span>
+        </button>
+
+        <div class="spine-section-label">Tổng hợp &amp; Nhật ký</div>
+        <button type="button" class="spine-item" data-shelf="all">
+          <span class="d-inline-flex align-items-center gap-2"><i class="bi bi-collection"></i><span>Tất cả lưu trữ</span></span>
+          <span class="spine-badge" id="badgeShelfAll">0</span>
+        </button>
+        <button type="button" class="spine-item" data-shelf="logs">
+          <span class="d-inline-flex align-items-center gap-2"><i class="bi bi-journal-text"></i><span>Nhật ký hệ thống</span></span>
+        </button>
+      </nav>
+
+      <div class="spine-footer d-flex flex-column gap-2">
+        <a href="/class.html" class="btn-spine-link">
+          <i class="bi bi-arrow-left"></i>
+          <span>Mở Sổ Tay Trình Chiếu</span>
+        </a>
+        <a href="/" class="btn-spine-link">
+          <i class="bi bi-house-door"></i>
+          <span>Về Bảng Chọn (Launcher)</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Right Archival Ledger Main Area -->
+    <div class="library-main">
+      <header class="library-topbar">
+        <div>
+          <h2 class="h3 mb-0" id="shelfHeading">Kệ Lớp Web (HTML / CSS / JS)</h2>
+          <div class="small text-secondary" id="shelfSubheading">
+            Quản lý đường link GitHub, Canva và đồng bộ mã nguồn về <span class="font-mono text-dark" id="adminSourcesDir">sources/</span>
+          </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-sm btn-book-secondary d-inline-flex align-items-center gap-1" id="btnSyncAll">
+            <i class="bi bi-arrow-repeat"></i>
+            <span>Đồng bộ / Quét tất cả</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-book-primary d-inline-flex align-items-center gap-1" id="btnOpenAddModal">
+            <i class="bi bi-plus-lg"></i>
+            <span>Thêm bài mới</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="library-content">
+        <!-- Shelf Content View (Web / App / All) -->
+        <div id="shelfTableView">
+          <!-- KPI Strip -->
+          <div class="row g-3 mb-4">
+            <div class="col-6 col-lg-3">
+              <div class="kpi-ledger-card">
+                <div class="small text-secondary mb-1 d-flex justify-content-between">
+                  <span>Số bài trong kệ</span>
+                  <i class="bi bi-journal-bookmark text-secondary"></i>
+                </div>
+                <div class="h3 font-book fw-bold mb-0" id="kpiTotal">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-lg-3">
+              <div class="kpi-ledger-card">
+                <div class="small text-secondary mb-1 d-flex justify-content-between">
+                  <span>Sẵn sàng trên máy</span>
+                  <i class="bi bi-check-circle text-success"></i>
+                </div>
+                <div class="h3 font-book fw-bold text-success mb-0" id="kpiCloned">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-lg-3">
+              <div class="kpi-ledger-card kpi-bronze">
+                <div class="small text-secondary mb-1 d-flex justify-content-between">
+                  <span id="kpiThirdLabel">Đã gắn link Canva</span>
+                  <i class="bi bi-easel2" style="color: var(--bookmark);"></i>
+                </div>
+                <div class="h3 font-book fw-bold mb-0" style="color: var(--bookmark);" id="kpiThirdVal">0</div>
+              </div>
+            </div>
+            <div class="col-6 col-lg-3">
+              <div class="kpi-ledger-card">
+                <div class="small text-secondary mb-1 d-flex justify-content-between">
+                  <span>Tổng tệp mã nguồn</span>
+                  <i class="bi bi-files text-secondary"></i>
+                </div>
+                <div class="h3 font-book fw-bold mb-0" id="kpiFiles">0</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Filter & Ledger Table -->
+          <div class="ledger-card overflow-hidden">
+            <div class="p-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 bg-white">
+              <div class="input-group input-group-sm" style="max-width: 360px;">
+                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                <input type="search" id="adminSearchInput" class="form-control" placeholder="Tìm theo học viên, tên bài, lớp, thư mục..." aria-label="Tìm kiếm trong kệ" />
+              </div>
+
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <select id="adminClassFilter" class="form-select form-select-sm" style="width: auto;" aria-label="Lọc theo lớp">
+                  <option value="all">Tất cả các lớp</option>
+                </select>
+                <select id="adminStudentFilter" class="form-select form-select-sm" style="width: auto;" aria-label="Lọc theo học viên">
+                  <option value="all">Tất cả học viên</option>
+                </select>
+                <select id="adminStatusFilter" class="form-select form-select-sm" style="width: auto;" aria-label="Lọc theo trạng thái">
+                  <option value="all">Tất cả trạng thái</option>
+                  <option value="cloned">Đã có trên máy</option>
+                  <option value="pending">Chưa tải về</option>
+                  <option value="error">Lỗi</option>
+                  <option value="has-canva">Đã có Canva</option>
+                  <option value="no-canva">Chưa có Canva</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table ledger-table table-hover align-middle">
+                <thead>
+                  <tr>
+                    <th>Học viên &amp; Bài làm</th>
+                    <th>Lớp &amp; Nhánh</th>
+                    <th>Nguồn lưu trữ (Folder / Git / Canva)</th>
+                    <th>Tài nguyên &amp; Trạng thái</th>
+                    <th>Cập nhật gần nhất</th>
+                    <th class="text-end">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="adminTableBody">
+                  <tr>
+                    <td colspan="6" class="text-center text-secondary py-5">Đang mở sổ lưu trữ...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dedicated Logs View -->
+        <div id="shelfLogsView" class="d-none">
+          <div class="ledger-card p-3 p-lg-4">
+            <div class="d-flex align-items-center justify-content-between mb-3">
+              <div>
+                <h3 class="h5 mb-0">Nhật ký đồng bộ Git &amp; Quét thư mục</h3>
+                <div class="small text-secondary">Ghi lại mọi thao tác clone, pull, nhập folder bài làm và chạy Python.</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-book-secondary" id="btnClearLogs">Xóa nhật ký</button>
+            </div>
+            <div class="git-console" id="gitConsole">[Sẵn sàng] Sổ lưu trữ đã mở. Chọn kệ Web hoặc kệ App bên trái để quản lý.</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Track-First 2-Step Wizard Add / Edit Modal -->
+  <div class="modal fade" id="repoModal" tabindex="-1" aria-labelledby="repoModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="repoForm" novalidate>
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title h4 font-book mb-0" id="repoModalTitle">Thêm bài mới vào Thư viện</h2>
+            <div class="wizard-steps" id="wizardStepsBar" aria-label="Tiến trình thêm bài">
+              <span class="wizard-step-pill active" id="wizardPill1">
+                <i class="bi bi-1-circle-fill"></i><span>Chọn nhánh</span>
+              </span>
+              <i class="bi bi-chevron-right text-secondary"></i>
+              <span class="wizard-step-pill" id="wizardPill2">
+                <i class="bi bi-2-circle"></i><span>Nhập thông tin</span>
+              </span>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+
+        <div class="modal-body p-4" id="repoModalBody">
+          <input type="hidden" id="repoIdInput" />
+          <input type="hidden" id="repoTrackInput" value="web" />
+          <input type="hidden" id="repoSourceTypeInput" value="git" />
+
+          <!-- STEP 1: Choose Branch (Web / App / GameMaker) FIRST -->
+          <div id="modalStepTrack">
+            <p class="text-secondary small mb-3">
+              Chọn đúng nhánh học trước để hệ thống chỉ hiển thị các trường thông tin phù hợp với nhánh đó.
+            </p>
+            <div class="track-pick-grid" id="modalTrackCards">
+              <button type="button" class="track-pick-card active" data-pick-track="web">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                  <i class="bi bi-globe2 fs-3" style="color: var(--forest-accent);"></i>
+                  <span class="badge bg-light text-dark border">HTML/CSS/JS</span>
+                </div>
+                <div class="fw-semibold fs-6">Lớp Web</div>
+                <div class="small text-secondary mt-1">Clone từ link GitHub, xem Live Preview trên trình duyệt &amp; gắn Canva.</div>
+              </button>
+
+              <button type="button" class="track-pick-card" data-pick-track="app">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                  <i class="bi bi-window-stack fs-3" style="color: var(--bookmark);"></i>
+                  <span class="badge bg-light text-dark border">Python / PyQt</span>
+                </div>
+                <div class="fw-semibold fs-6">Lớp App (PyQt)</div>
+                <div class="small text-secondary mt-1">Chọn trực tiếp Folder bài làm trên máy (hoặc Git), xem giao diện .ui &amp; chạy Python.</div>
+              </button>
+
+              <button type="button" class="track-pick-card" data-pick-track="gamemaker" disabled>
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                  <i class="bi bi-controller fs-3 text-secondary"></i>
+                  <span class="badge bg-secondary">Pending</span>
+                </div>
+                <div class="fw-semibold fs-6 text-secondary">Lớp GameMaker</div>
+                <div class="small text-secondary mt-1">Tạm pending, sẽ mở lại sau khi chốt chuẩn xem tài nguyên game.</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- STEP 2: Branch-Specific Form Fields -->
+          <div id="modalStepFields" class="d-none">
+            <!-- Selected Track Summary + Back to Step 1 -->
+            <div class="selected-track-bar" id="selectedTrackBar">
+              <div class="d-flex align-items-center gap-2">
+                <span id="selectedTrackBadge"></span>
+                <span class="small text-secondary" id="selectedTrackDesc">Biểu mẫu dành riêng cho nhánh Web</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-book-secondary d-inline-flex align-items-center gap-1" id="btnChangeTrackStep">
+                <i class="bi bi-arrow-left"></i><span>Đổi nhánh</span>
+              </button>
+            </div>
+
+            <!-- APP-ONLY: Source Mode Toggle (Folder on PC vs GitHub) -->
+            <div id="appSourceSwitchWrap" class="mb-3 d-none">
+              <label class="form-label fw-semibold d-block mb-2">Nguồn bài làm App</label>
+              <div class="source-mode-toggle" id="appSourceModeToggle">
+                <button type="button" class="active" data-source-mode="local">
+                  <i class="bi bi-folder2-open me-1"></i>Chọn Folder trên máy
+                </button>
+                <button type="button" data-source-mode="git">
+                  <i class="bi bi-github me-1"></i>Dán Link GitHub
+                </button>
+              </div>
+            </div>
+
+            <!-- LOCAL FOLDER FIELDS (Shown ONLY when App + Local Folder) -->
+            <div id="localFolderFields" class="d-none">
+              <div class="mb-3">
+                <label for="repoLocalPathInput" class="form-label fw-semibold">Thư mục bài làm trên máy <span class="text-danger">*</span></label>
+                <div class="input-group">
+                  <input
+                    type="text"
+                    class="form-control font-mono"
+                    id="repoLocalPathInput"
+                    placeholder="VD: D:\BaiLam\PTA01\NguyenVanA"
+                  />
+                  <button type="button" class="btn btn-book-secondary" id="btnPickLocalFolder">
+                    <i class="bi bi-folder2-open me-1"></i>Chọn thư mục...
+                  </button>
+                </div>
+                <div class="field-error-msg" id="errLocalPath"></div>
+                <div class="folder-inspect-box d-none" id="folderInspectBox"></div>
+              </div>
+
+              <div class="mb-3 p-3 rounded border bg-light" id="localModeOptionsWrap">
+                <div class="small fw-semibold mb-2">Cách lưu trữ thư mục bài làm:</div>
+                <div class="form-check mb-1">
+                  <input class="form-check-input" type="radio" name="localImportMode" id="localModeCopy" value="copy" checked />
+                  <label class="form-check-label small" for="localModeCopy">
+                    <strong>Copy vào kho chung <code>sources/</code></strong> (khuyên dùng — gom gọn 1 chỗ)
+                  </label>
+                </div>
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="localImportMode" id="localModeLink" value="link" />
+                  <label class="form-check-label small" for="localModeLink">
+                    <strong>Liên kết trực tiếp tại chỗ</strong> (không copy file, đọc trực tiếp từ thư mục gốc)
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- GIT URL FIELDS (Shown for Web OR App+Git) -->
+            <div id="gitUrlFields">
+              <div class="mb-3">
+                <label for="repoUrlInput" class="form-label fw-semibold">Đường link GitHub / Git <span class="text-danger">*</span></label>
+                <input
+                  type="url"
+                  class="form-control font-mono"
+                  id="repoUrlInput"
+                  placeholder="https://github.com/username/ten-repo"
+                />
+                <div class="field-error-msg" id="errGitUrl"></div>
+                <div class="form-text">Dán link repo GitHub công khai, hệ thống tự gợi ý tên bài, tài khoản và mã thư mục.</div>
+              </div>
+            </div>
+
+            <!-- Common Metadata Fields -->
+            <div class="row g-3 mb-3">
+              <div class="col-md-4">
+                <label for="repoCategoryInput" class="form-label fw-semibold">Lớp (Class) <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="repoCategoryInput" list="classSuggestionsList" value="JSA18" placeholder="VD: JSA18, PTA01" required />
+                <datalist id="classSuggestionsList"></datalist>
+                <div class="field-error-msg" id="errCategory"></div>
+              </div>
+              <div class="col-md-4">
+                <label for="repoStudentInput" class="form-label fw-semibold">Tên học viên <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="repoStudentInput" placeholder="VD: Yến, Tuấn, Minh..." required />
+                <div class="field-error-msg" id="errStudent"></div>
+              </div>
+              <div class="col-md-4">
+                <label for="repoTitleInput" class="form-label fw-semibold">Tên hiển thị bài làm <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="repoTitleInput" placeholder="VD: App Quản lý chi tiêu" required />
+                <div class="field-error-msg" id="errTitle"></div>
+              </div>
+            </div>
+
+            <div class="row g-3 mb-3">
+              <div class="col-md-6" id="folderFieldWrap">
+                <label for="repoFolderInput" class="form-label fw-semibold" id="repoFolderLabel">Mã thư mục lưu trữ <span class="text-danger">*</span></label>
+                <div class="input-group">
+                  <span class="input-group-text font-mono" id="repoFolderPrefix">sources/</span>
+                  <input type="text" class="form-control font-mono" id="repoFolderInput" placeholder="ten-thu-muc" required />
+                </div>
+                <div class="field-error-msg" id="errFolder"></div>
+              </div>
+              <div class="col-md-3" id="authorFieldWrap">
+                <label for="repoAuthorInput" class="form-label fw-semibold">Tài khoản Git</label>
+                <input type="text" class="form-control font-mono" id="repoAuthorInput" placeholder="username" />
+              </div>
+              <div class="col-md-3" id="branchFieldWrap">
+                <label for="repoBranchInput" class="form-label fw-semibold">Branch</label>
+                <input type="text" class="form-control font-mono" id="repoBranchInput" placeholder="Mặc định" />
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label for="repoCanvaInput" class="form-label fw-semibold">Link Canva thuyết trình <span class="text-secondary fw-normal">(tuỳ chọn — bỏ trống nếu chưa có)</span></label>
+              <input
+                type="url"
+                class="form-control font-mono"
+                id="repoCanvaInput"
+                placeholder="https://www.canva.com/design/..."
+              />
+              <div class="field-error-msg" id="errCanva"></div>
+            </div>
+
+            <div class="mb-3">
+              <label for="repoDescInput" class="form-label fw-semibold">Ghi chú / Mô tả ngắn</label>
+              <textarea class="form-control" id="repoDescInput" rows="2" placeholder="Mô tả ngắn về sản phẩm cuối khóa..."></textarea>
+            </div>
+
+            <div class="form-check" id="autoCloneWrap">
+              <input class="form-check-input" type="checkbox" id="repoAutoCloneCheck" checked />
+              <label class="form-check-label" for="repoAutoCloneCheck">
+                Tự động chạy <code>git clone</code> về máy ngay sau khi lưu
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer justify-content-between">
+          <div>
+            <button type="button" class="btn btn-book-secondary d-none" id="btnModalPrevStep">
+              <i class="bi bi-arrow-left me-1"></i>Quay lại bước 1
+            </button>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-book-secondary" data-bs-dismiss="modal">Hủy</button>
+            <button type="button" class="btn btn-book-primary" id="btnModalNextStep">
+              <span>Tiếp tục</span><i class="bi bi-arrow-right ms-1"></i>
+            </button>
+            <button type="submit" class="btn btn-book-primary d-none" id="btnSaveRepo">
+              <i class="bi bi-check2 me-1"></i>Lưu vào thư viện
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title h5 font-book text-danger mb-0" id="deleteModalTitle">Xác nhận xóa khỏi Thư viện</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-2">Bạn có chắc chắn muốn xóa <strong id="deleteRepoName"></strong> khỏi sổ lưu trữ?</p>
+          <div class="form-check mt-3" id="deleteFilesWrap">
+            <input class="form-check-input" type="checkbox" id="deleteFilesCheck" checked />
+            <label class="form-check-label text-secondary small" for="deleteFilesCheck">
+              Xóa luôn thư mục bản sao trong kho chung (<code id="deleteFolderPath"></code>)
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-book-secondary" data-bs-dismiss="modal">Hủy</button>
+          <button type="button" class="btn btn-danger" id="btnConfirmDelete">Xóa ngay</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

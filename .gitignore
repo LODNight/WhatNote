@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+apps/*/dist/
+packages/*/dist/
+
+# Student data & cloned repos (never commit student data)
+data/
+sources/
+legacy/data/
+legacy/sources/
+apps/local/data/
+apps/local/sources/
+
+# Backups & environment secrets
+backup/
+*.zip
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log

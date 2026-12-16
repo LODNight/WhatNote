@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WhatNote — Sổ Tay Mã Nguồn</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github.min.css" rel="stylesheet" />
+  <link href="/css/theme.css" rel="stylesheet" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <nav class="hub-navbar py-2">
+    <div class="container-fluid px-3 px-lg-4 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-3">
+        <a href="/class.html" class="hub-brand" id="brandHomeLink">
+          <span class="hub-brand-mark"><i class="bi bi-git"></i></span>
+          <span>WhatNote</span>
+        </a>
+        <div class="d-none d-md-flex align-items-center gap-1 ms-2">
+          <a href="/" class="hub-nav-link" title="Quay về bảng chọn khu vực">
+            <i class="bi bi-house-door"></i>
+            <span>Launcher</span>
+          </a>
+          <a href="/class.html" class="hub-nav-link active" aria-current="page">
+            <i class="bi bi-grid-1x2"></i>
+            <span>Lớp học</span>
+          </a>
+          <a href="/admin.html" class="hub-nav-link">
+            <i class="bi bi-sliders"></i>
+            <span>Quản trị Admin</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-2" id="btnQuickSyncAll">
+          <i class="bi bi-arrow-repeat"></i>
+          <span class="d-none d-sm-inline">Clone / Cập nhật tất cả</span>
+        </button>
+        <a href="/" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1 d-md-none" title="Về bảng chọn">
+          <i class="bi bi-house-door"></i>
+        </a>
+        <a href="/admin.html" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-2 d-md-none">
+          <i class="bi bi-sliders"></i>
+          <span>Admin</span>
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Level 1: Google Classroom Grid View (Classes as Sticky Notes) -->
+  <main id="classesView">
+    <section class="hub-hero py-4 py-lg-5">
+      <div class="container-fluid px-3 px-lg-5" style="max-width: 1380px;">
+        <div class="row align-items-end g-3">
+          <div class="col-lg-7">
+            <h1 class="display-5 mb-2">
+              <span class="hand-underline">Sổ Tay Lớp Học</span>
+            </h1>
+            <p class="text-secondary mb-0" style="max-width: 56ch;">
+              Chọn một lớp học bên dưới để xem danh sách thành viên, bài làm GitHub và thiết kế Canva. Gắn màu giấy note cho từng lớp để phân loại trực quan.
+            </p>
+          </div>
+          <div class="col-lg-5">
+            <div class="input-group">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input
+                type="search"
+                id="classSearchInput"
+                class="form-control"
+                placeholder="Tìm theo tên lớp hoặc tên thành viên..."
+                aria-label="Tìm kiếm lớp học"
+              />
+            </div>
+            <div class="d-flex align-items-center justify-content-between mt-2 gap-2 flex-wrap">
+              <span class="folder-chip" title="Thư mục lưu mã nguồn trên máy">
+                <i class="bi bi-folder2-open"></i>
+                <span id="sourcesPathLabel">sources/</span>
+              </span>
+              <span class="text-secondary small font-mono" id="summaryStatsText">Đang tải...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Track Switcher Tabs (Web | App PyQt | GameMaker pending) -->
+        <div class="mt-4 pt-3 border-top border-secondary border-opacity-25">
+          <div class="track-tabs" id="trackTabsBar" role="tablist" aria-label="Chọn nhánh học">
+            <!-- Rendered dynamically by main.js -->
+          </div>
+        </div>
+
+        <!-- Sticky-Note Color Filter -->
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-3 border-top border-secondary border-opacity-25">
+          <div class="d-flex flex-wrap align-items-center gap-2" id="colorFilterBar">
+            <span class="small text-secondary font-hand fs-6 me-1">
+              <i class="bi bi-palette me-1"></i>Lọc theo màu note:
+            </span>
+            <button type="button" class="filter-pill active" data-color-filter="all">Tất cả màu</button>
+            <div class="note-swatches" id="globalColorFilterSwatches">
+              <!-- Swatch filter buttons -->
+            </div>
+          </div>
+          <a href="/admin.html" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1">
+            <i class="bi bi-plus-lg"></i>
+            <span>Thêm lớp / bài ở Admin</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="py-4 py-lg-5">
+      <div class="container-fluid px-3 px-lg-5" style="max-width: 1380px;">
+        <div class="row g-4" id="classesGrid">
+          <!-- Google Classroom Sticky-Note Class Cards rendered here -->
+        </div>
+
+        <div id="classesEmptyState" class="hub-card p-5 text-center d-none">
+          <i class="bi bi-mortarboard fs-1 text-secondary d-block mb-3"></i>
+          <h2 class="h4 mb-2">Chưa tìm thấy lớp học phù hợp</h2>
+          <p class="text-secondary mb-3">Thử đổi bộ lọc màu hoặc vào trang Quản trị để thêm bài làm cho lớp mới.</p>
+          <a href="/admin.html" class="btn btn-accent">
+            <i class="bi bi-plus-lg me-1"></i>Mở trang Quản trị
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Level 2: Inside a Class (Sidebar + Members & Projects View) -->
+  <section id="classDetailView" class="py-4 d-none">
+    <div class="container-fluid px-3 px-lg-4" style="max-width: 1460px;">
+      <div class="classroom-layout">
+        <!-- Desktop Class Switcher Sidebar -->
+        <aside class="class-sidebar d-none d-lg-flex" id="classSidebar" aria-label="Danh sách các lớp học">
+          <div class="class-sidebar-header">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+              <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1 flex-grow-1 justify-content-center" id="btnBackToClassesSidebar">
+                <i class="bi bi-grid-1x2"></i>
+                <span>Tất cả lớp học</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-surface" id="btnCollapseSidebar" title="Thu gọn danh sách lớp" aria-label="Thu gọn danh sách lớp">
+                <i class="bi bi-layout-sidebar-inset"></i>
+              </button>
+            </div>
+            <div class="input-group input-group-sm">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input type="search" id="sidebarClassSearch" class="form-control" placeholder="Tìm nhanh lớp..." aria-label="Tìm nhanh lớp trong sidebar" />
+            </div>
+          </div>
+
+          <div class="class-sidebar-list" id="classSidebarList">
+            <!-- Class switcher items rendered here -->
+          </div>
+
+          <div class="class-sidebar-footer">
+            <a href="/admin.html" class="btn btn-sm btn-surface w-100 d-inline-flex align-items-center justify-content-center gap-1">
+              <i class="bi bi-sliders"></i>
+              <span>Quản lý lớp ở Admin</span>
+            </a>
+          </div>
+        </aside>
+
+        <!-- Main Classroom Content -->
+        <div class="classroom-main">
+          <!-- Classroom Sticky-Note Banner -->
+          <div class="classroom-banner note-yellow mb-4" id="classroomBanner">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+              <div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                  <button type="button" class="btn btn-sm btn-surface d-inline-flex d-lg-none align-items-center gap-1" data-bs-toggle="offcanvas" data-bs-target="#mobileClassOffcanvas" aria-controls="mobileClassOffcanvas">
+                    <i class="bi bi-list"></i>
+                    <span>Đổi lớp</span>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-surface d-none align-items-center gap-1" id="btnExpandSidebar" title="Hiện danh sách các lớp">
+                    <i class="bi bi-layout-sidebar"></i>
+                    <span>Danh sách lớp</span>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnBackToClasses">
+                    <i class="bi bi-arrow-left"></i>
+                    <span>Tất cả lớp học</span>
+                  </button>
+                </div>
+                <h1 class="display-6 mb-1" id="classDetailTitle">Lớp JSA18</h1>
+                <div class="small font-mono text-secondary" id="classDetailMeta">0 học viên • 0 dự án</div>
+              </div>
+
+              <div class="d-flex flex-column align-items-start align-items-md-end gap-2">
+                <span class="small font-hand fs-6">Màu giấy note của lớp:</span>
+                <div class="note-swatches" id="classDetailColorSwatches">
+                  <!-- Live color switcher for this class -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Member & Status Filters inside Class -->
+          <div class="hub-card p-3 p-lg-4 mb-4">
+            <div class="row g-3 align-items-center mb-3">
+              <div class="col-md-6">
+                <div class="input-group input-group-sm">
+                  <span class="input-group-text"><i class="bi bi-search"></i></span>
+                  <input
+                    type="search"
+                    id="searchInput"
+                    class="form-control"
+                    placeholder="Tìm thành viên, tên bài, thư mục trong lớp này..."
+                    aria-label="Tìm kiếm trong lớp"
+                  />
+                </div>
+              </div>
+              <div class="col-md-6 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-1" id="filterPills">
+                  <button type="button" class="filter-pill active" data-filter="all">Tất cả (<span id="countAll">0</span>)</button>
+                  <button type="button" class="filter-pill" data-filter="cloned">Đã clone (<span id="countCloned">0</span>)</button>
+                  <button type="button" class="filter-pill" data-filter="pending">Chưa clone (<span id="countPending">0</span>)</button>
+                  <button type="button" class="filter-pill" data-filter="has-canva">Có Canva (<span id="countCanva">0</span>)</button>
+                </div>
+                <div class="form-check form-switch mb-0 ms-2">
+                  <input class="form-check-input" type="checkbox" role="switch" id="groupByStudentToggle" />
+                  <label class="form-check-label small text-secondary" for="groupByStudentToggle">Nhóm theo bạn</label>
+                </div>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2 pt-3 border-top border-secondary border-opacity-25">
+              <span class="small text-secondary font-hand fs-6 me-1">
+                <i class="bi bi-people me-1"></i>Thành viên lớp:
+              </span>
+              <div class="d-flex flex-wrap align-items-center gap-2" id="studentFilterPills">
+                <!-- Dynamic student pills for this class -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Members / Projects Grid -->
+          <div id="repoGrid">
+            <!-- Repo cards or student groups rendered here -->
+          </div>
+
+          <div id="emptyState" class="hub-card p-5 text-center d-none">
+            <i class="bi bi-folder-x fs-1 text-secondary d-block mb-3"></i>
+            <h2 class="h4 mb-2">Không có bài nào khớp bộ lọc</h2>
+            <p class="text-secondary mb-3">Thử xóa từ khóa tìm kiếm hoặc chọn "Tất cả bạn".</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mobile Offcanvas Class Switcher -->
+  <div class="offcanvas offcanvas-start hub-offcanvas" tabindex="-1" id="mobileClassOffcanvas" aria-labelledby="mobileClassOffcanvasLabel">
+    <div class="offcanvas-header">
+      <h2 class="offcanvas-title h4 mb-0" id="mobileClassOffcanvasLabel">Danh Sách Lớp Học</h2>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Đóng"></button>
+    </div>
+    <div class="offcanvas-body d-flex flex-column p-0">
+      <div class="p-3 border-bottom border-secondary border-opacity-25">
+        <button type="button" class="btn btn-sm btn-surface w-100 d-inline-flex align-items-center justify-content-center gap-1 mb-2" id="btnBackToClassesMobile" data-bs-dismiss="offcanvas">
+          <i class="bi bi-grid-1x2"></i>
+          <span>Tất cả lớp học</span>
+        </button>
+        <div class="input-group input-group-sm">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="search" id="mobileSidebarClassSearch" class="form-control" placeholder="Tìm nhanh lớp..." aria-label="Tìm nhanh lớp" />
+        </div>
+      </div>
+      <div class="class-sidebar-list flex-grow-1" id="mobileClassSidebarList">
+        <!-- Mobile class switcher items rendered here -->
+      </div>
+      <div class="class-sidebar-footer">
+        <a href="/admin.html" class="btn btn-sm btn-surface w-100 d-inline-flex align-items-center justify-content-center gap-1">
+          <i class="bi bi-sliders"></i>
+          <span>Quản lý lớp ở Admin</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workspace View (Live Preview + Folder Tree + Code Viewer) -->
+  <section id="workspaceView" class="py-3 px-2 px-lg-3 d-none">
+    <div class="workspace-shell">
+      <!-- Workspace Top Toolbar -->
+      <div class="workspace-toolbar">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnBackToGrid">
+            <i class="bi bi-arrow-left"></i>
+            <span>Danh sách</span>
+          </button>
+
+          <select id="wsRepoSelect" class="form-select form-select-sm font-mono" style="width: auto; min-width: 220px;" aria-label="Chọn bài cần xem">
+          </select>
+
+          <span class="folder-chip d-none d-xl-inline-flex" id="wsFolderBadge">
+            <i class="bi bi-folder-fill text-warning"></i>
+            <span>sources/</span>
+          </span>
+        </div>
+
+        <div class="mode-switch" role="tablist" aria-label="Chế độ hiển thị" id="wsModeSwitch">
+          <button type="button" data-mode="preview" data-track-only="web" class="active" role="tab" aria-selected="true">
+            <i class="bi bi-window-desktop"></i>
+            <span>Giao diện</span>
+          </button>
+          <button type="button" data-mode="resources" data-track-only="app" class="d-none" role="tab" aria-selected="false">
+            <i class="bi bi-box-seam"></i>
+            <span>Tài nguyên &amp; Chạy App</span>
+          </button>
+          <button type="button" data-mode="code" role="tab" aria-selected="false">
+            <i class="bi bi-code-square"></i>
+            <span>Mã nguồn</span>
+          </button>
+          <button type="button" data-mode="split" data-track-only="web" class="d-none d-lg-inline-flex" role="tab" aria-selected="false">
+            <i class="bi bi-layout-split"></i>
+            <span>Chia đôi</span>
+          </button>
+          <button type="button" data-mode="canva" role="tab" aria-selected="false">
+            <i class="bi bi-easel2"></i>
+            <span>Canva</span>
+          </button>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnWsSync" title="Kéo code mới nhất từ GitHub">
+            <i class="bi bi-arrow-repeat"></i>
+            <span class="d-none d-sm-inline">Cập nhật</span>
+          </button>
+          <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1 d-none" id="btnWsCanva" title="Mở thiết kế trên Canva">
+            <i class="bi bi-easel2 text-primary"></i>
+            <span class="d-none d-sm-inline">Canva</span>
+          </a>
+          <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnWsGithub" title="Mở trên GitHub">
+            <i class="bi bi-github"></i>
+          </a>
+        </div>
+      </div>
+
+      <!-- Workspace Body -->
+      <div class="workspace-body">
+        <!-- Code Explorer Pane -->
+        <div class="code-pane d-none" id="wsCodePane">
+          <aside class="tree-sidebar">
+            <div class="p-2 border-bottom border-secondary border-opacity-25">
+              <div class="input-group input-group-sm">
+                <span class="input-group-text"><i class="bi bi-funnel"></i></span>
+                <input type="search" id="treeSearchInput" class="form-control font-mono" placeholder="Lọc file..." aria-label="Lọc file trong thư mục" />
+              </div>
+              <div class="d-flex justify-content-between align-items-center mt-2 px-1 text-secondary" style="font-size: 0.72rem;">
+                <span id="treeStatsLabel" class="font-mono">0 files</span>
+                <button type="button" class="btn btn-link btn-sm p-0 text-secondary text-decoration-none" id="btnCollapseAll">Thu gọn</button>
+              </div>
+            </div>
+            <div class="tree-scroll" id="fileTreeContainer">
+              <!-- Tree nodes rendered here -->
+            </div>
+          </aside>
+
+          <div class="code-viewer-area">
+            <div class="code-viewer-header">
+              <div class="d-flex align-items-center gap-2 text-truncate">
+                <i class="bi bi-file-earmark-code"></i>
+                <span id="currentFilePath" class="text-truncate fw-semibold">Chọn một file để xem mã nguồn</span>
+                <span id="currentFileSize" class="badge bg-light text-secondary border d-none">0 B</span>
+              </div>
+              <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-sm btn-surface py-0 px-2 d-none" id="btnCopyCode" title="Sao chép mã nguồn">
+                  <i class="bi bi-clipboard me-1"></i>Copy
+                </button>
+                <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-surface py-0 px-2 d-none" id="btnOpenRaw" title="Mở file gốc">
+                  <i class="bi bi-box-arrow-up-right"></i>
+                </a>
+              </div>
+            </div>
+            <div class="code-viewer-content" id="codeViewerContent">
+              <div class="h-100 d-flex flex-column align-items-center justify-content-center text-secondary p-4 text-center">
+                <i class="bi bi-folder2-open fs-1 mb-2 opacity-50"></i>
+                <p class="mb-0">Chọn một tệp ở cây thư mục bên trái để đọc mã nguồn.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Preview Pane -->
+        <div class="preview-pane" id="wsPreviewPane">
+          <div class="preview-subbar">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <label for="htmlPageSelect" class="small text-secondary mb-0 font-mono">Trang HTML:</label>
+              <select id="htmlPageSelect" class="form-select form-select-sm font-mono" style="width: auto; max-width: 280px;">
+              </select>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+              <div class="btn-group btn-group-sm" role="group" aria-label="Kích thước màn hình xem trước">
+                <button type="button" class="btn btn-surface active" data-viewport="100%" title="Desktop 100%">
+                  <i class="bi bi-display"></i>
+                </button>
+                <button type="button" class="btn btn-surface" data-viewport="768px" title="Tablet 768px">
+                  <i class="bi bi-tablet"></i>
+                </button>
+                <button type="button" class="btn btn-surface" data-viewport="390px" title="Mobile 390px">
+                  <i class="bi bi-phone"></i>
+                </button>
+              </div>
+              <button type="button" class="btn btn-sm btn-surface" id="btnReloadPreview" title="Tải lại giao diện">
+                <i class="bi bi-arrow-clockwise"></i>
+              </button>
+              <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-1" id="btnOpenNewTab">
+                <i class="bi bi-box-arrow-up-right"></i>
+                <span class="d-none d-sm-inline">Mở tab mới</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="preview-stage" id="previewStage">
+            <iframe id="previewIframe" class="preview-iframe" title="Xem trước giao diện bài làm"></iframe>
+            <div id="previewEmptyState" class="d-none h-100 w-100 d-flex flex-column align-items-center justify-content-center text-center p-4">
+              <i class="bi bi-file-earmark-code fs-1 text-secondary mb-3"></i>
+              <h3 class="h5 mb-2">Không tìm thấy file HTML để chạy xem trước</h3>
+              <p class="text-secondary small mb-3">Repository này chưa được clone hoặc không chứa tệp .html.</p>
+              <button type="button" class="btn btn-sm btn-accent" id="btnSwitchToCodeFromEmpty">
+                <i class="bi bi-code-square me-1"></i>Chuyển sang xem Mã nguồn
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- App (PyQt / Qt Designer) Resource & Runner Pane -->
+        <div class="app-resource-pane d-none" id="wsAppResourcePane">
+          <div class="app-action-bar">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <label for="pyEntrySelect" class="small text-secondary font-mono mb-0">File chạy:</label>
+              <select id="pyEntrySelect" class="form-select form-select-sm font-mono" style="width: auto; max-width: 260px;"></select>
+              <button type="button" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-1" id="btnRunPythonApp">
+                <i class="bi bi-play-fill"></i>
+                <span>Chạy App (Python)</span>
+              </button>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnOpenLocalFolder">
+                <i class="bi bi-folder2-open"></i>
+                <span>Mở thư mục</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnOpenLocalVsCode">
+                <i class="bi bi-code-slash"></i>
+                <span>Mở VS Code</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="p-3 p-lg-4 d-flex flex-column gap-4" id="appResourcesBody">
+            <div id="appRunLogWrap" class="d-none">
+              <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="small font-mono fw-semibold"><i class="bi bi-terminal me-1"></i>Nhật ký chạy Python</span>
+                <button type="button" class="btn btn-sm btn-surface py-0 px-2" id="btnHideAppRunLog">Ẩn</button>
+              </div>
+              <div class="app-run-log" id="appRunLog"></div>
+            </div>
+
+            <div id="appUiVisualWrap" class="app-resource-section d-none">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <h2 class="h4 mb-0"><i class="bi bi-easel me-2"></i>Xem nhanh giao diện Qt (.ui)</h2>
+                  <select id="qtUiScreenSelect" class="form-select form-select-sm font-mono" style="width: auto; max-width: 260px;" aria-label="Chọn màn hình .ui để xem trước"></select>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <button type="button" class="btn btn-sm btn-surface" id="btnViewSelectedUiXml">Xem XML</button>
+                  <button type="button" class="btn btn-sm btn-accent" id="btnOpenSelectedUiDesigner">
+                    <i class="bi bi-window me-1"></i>Mở Qt Designer
+                  </button>
+                </div>
+              </div>
+              <div class="qt-preview-stage" id="qtUiCanvasStage">
+                <!-- Visual Qt .ui canvas rendered here -->
+              </div>
+            </div>
+
+            <div id="appResourcesSections" class="d-flex flex-column gap-4">
+              <!-- Populated dynamically: Qt .ui files, Images/Icons, Styles/Data, Python files -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Canva Preview Pane -->
+        <div class="canva-pane d-none" id="wsCanvaPane">
+          <div class="preview-subbar">
+            <div class="d-flex align-items-center gap-2 text-truncate">
+              <i class="bi bi-easel2 text-primary"></i>
+              <span class="small font-mono text-secondary text-truncate" id="canvaUrlDisplay">Chưa có link Canva</span>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+              <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-1 d-none" id="btnOpenCanvaNewTab">
+                <i class="bi bi-box-arrow-up-right"></i>
+                <span>Mở trên Canva</span>
+              </a>
+            </div>
+          </div>
+          <div class="preview-stage">
+            <iframe id="canvaIframe" class="preview-iframe" title="Xem thiết kế Canva" allowfullscreen></iframe>
+            <div id="canvaEmptyState" class="d-none h-100 w-100 d-flex flex-column align-items-center justify-content-center text-center p-4">
+              <i class="bi bi-easel2 fs-1 text-secondary mb-3 opacity-50"></i>
+              <h3 class="h5 mb-2">Bạn này chưa gắn link Canva</h3>
+              <p class="text-secondary small mb-3">Bạn có thể thêm link Canva cho bài này bất cứ lúc nào trong trang Quản trị Admin.</p>
+              <a href="/admin.html" class="btn btn-sm btn-accent">
+                <i class="bi bi-sliders me-1"></i>Mở trang Quản trị để thêm link Canva
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/qt-ui-renderer.js"></script>
+  <script src="/js/main.js"></script>
+</body>
+</html>

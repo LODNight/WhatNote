@@ -1,0 +1,18 @@
+{
+  "name": "@whatnote/local",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server học viên (Giai đoạn 4: Fastify + Zod, hiện tại chạy legacy/server.js)",
+  "scripts": {
+    "start": "node ../../legacy/server.js",
+    "test": "echo \"Local server tests will be added in Phase 4\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@whatnote/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

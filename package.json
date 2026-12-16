@@ -1,0 +1,18 @@
+{
+  "name": "whatnote",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatNote — Hệ thống quản lý cá nhân & lớp học (Web trước, app sau)",
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "start": "node legacy/server.js",
+    "start:legacy": "node legacy/server.js",
+    "dev:web": "pnpm --filter @whatnote/web dev",
+    "build:web": "pnpm --filter @whatnote/web build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
