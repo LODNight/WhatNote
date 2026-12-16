@@ -244,7 +244,9 @@
       if (Date.now() - lastSyncStamp < 60_000) return;
       const fresh = getStoredToken();
       if (fresh?.accessToken) {
-        tokenState = fresh;
+        if (fresh.accessToken !== tokenState?.accessToken) {
+          tokenState = fresh;
+        }
         void syncGoogleMonth(fresh.accessToken, selectedCalendarId, viewYear, viewMonth0, true);
       }
     };
