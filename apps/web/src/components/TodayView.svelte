@@ -18,10 +18,12 @@
   } from '../lib/db';
   import {
     formatEventTimeRange,
+    getEventDateKey,
     getStoredToken,
     listEvents,
     type GcalEventItem
   } from '../lib/gcal-api';
+  import { getCachedMonthEvents } from '../lib/calendar-grid';
 
   let {
     onNavigate,
@@ -51,8 +53,14 @@
     goals = g;
     transactions = tx;
 
+    const cachedToday = getCachedMonthEvents('primary', currentMonth).filter(
+      (ev) => getEventDateKey(ev) === today
+    );
     const token = getStoredToken();
     gcalConnected = Boolean(token);
+    if (cachedToday.length > 0) {
+      gcalTodayEvents = cachedToday;
+    }
     if (token) {
       try {
         gcalTodayEvents = await listEvents(
@@ -62,9 +70,9 @@
           `${today}T23:59:59+07:00`
         );
       } catch {
-        gcalTodayEvents = [];
+        gcalTodayEvents = cachedToday;
       }
-    } else {
+    } else if (cachedToday.length === 0) {
       gcalTodayEvents = [];
     }
   }
@@ -183,9 +191,9 @@
           </button>
         </div>
 
-        {#if !gcalConnected}
+        {#if !gcalConnected && gcalTodayEvents.length === 0}
           <div class="empty-box">
-            Chưa kết nối Google Calendar. Vào <strong>Lịch &amp; Việc → 📅 Google Calendar</strong> để đăng nhập và hiện lịch tại đây.
+            Chưa kết nối Google Calendar. Vào <strong>Lịch &amp; Việc</strong> và bấm <strong>Kết nối Google Calendar</strong> để đồng bộ 2 chiều.
           </div>
         {:else if gcalTodayEvents.length === 0}
           <div class="empty-box">Hôm nay chưa có sự kiện nào trên Google Calendar.</div>
