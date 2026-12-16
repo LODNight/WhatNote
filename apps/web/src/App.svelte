@@ -257,6 +257,20 @@
     flex-wrap: wrap;
   }
 
+  @media (max-width: 640px) {
+    .personal-nav {
+      order: 3;
+      width: 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 0.25rem;
+      scrollbar-width: none;
+    }
+    .personal-nav::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
   .launcher-wrap {
     max-width: 920px;
     padding-top: 2.5rem;

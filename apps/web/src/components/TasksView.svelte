@@ -562,4 +562,30 @@
     gap: 0.35rem;
     flex-shrink: 0;
   }
+
+  @media (max-width: 640px) {
+    .list-card {
+      padding: 0.95rem;
+    }
+
+    .task-row {
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .task-check {
+      width: 100%;
+    }
+
+    .task-actions {
+      width: 100%;
+      justify-content: flex-end;
+      border-top: 1px dashed var(--line);
+      padding-top: 0.45rem;
+    }
+
+    .field-row {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>

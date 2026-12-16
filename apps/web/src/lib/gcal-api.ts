@@ -2,6 +2,8 @@ import { shiftIsoDate } from '@whatnote/shared';
 
 export const GCAL_CLIENT_ID_KEY = 'whatnote_gcal_client_id';
 const GCAL_TOKEN_KEY = 'whatnote_gcal_oauth_token';
+const GCAL_HINT_KEY = 'whatnote_gcal_login_hint';
+const GCAL_EVER_CONNECTED_KEY = 'whatnote_gcal_ever_connected';
 export const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar';
 const GCAL_API_BASE = 'https://www.googleapis.com/calendar/v3';
 
@@ -63,16 +65,42 @@ export function saveClientId(clientId: string): void {
   }
 }
 
+export function getSavedLoginHint(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(GCAL_HINT_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLoginHint(email: string): void {
+  if (typeof window === 'undefined') return;
+  const trimmed = email.trim();
+  if (trimmed) {
+    localStorage.setItem(GCAL_HINT_KEY, trimmed);
+  }
+}
+
+export function wasEverConnected(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(GCAL_EVER_CONNECTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function getStoredToken(): GcalTokenState | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = sessionStorage.getItem(GCAL_TOKEN_KEY);
+    const raw = localStorage.getItem(GCAL_TOKEN_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GcalTokenState;
     if (!parsed.accessToken || typeof parsed.expiresAt !== 'number') return null;
     // Consider expired 30s early
     if (Date.now() >= parsed.expiresAt - 30_000) {
-      sessionStorage.removeItem(GCAL_TOKEN_KEY);
+      localStorage.removeItem(GCAL_TOKEN_KEY);
       return null;
     }
     return parsed;
@@ -87,14 +115,19 @@ export function saveToken(accessToken: string, expiresInSec: number): GcalTokenS
     expiresAt: Date.now() + Math.max(60, expiresInSec) * 1000
   };
   if (typeof window !== 'undefined') {
-    sessionStorage.setItem(GCAL_TOKEN_KEY, JSON.stringify(state));
+    localStorage.setItem(GCAL_TOKEN_KEY, JSON.stringify(state));
+    localStorage.setItem(GCAL_EVER_CONNECTED_KEY, '1');
   }
   return state;
 }
 
-export function clearToken(): void {
+export function clearToken(forgetSession = false): void {
   if (typeof window === 'undefined') return;
-  sessionStorage.removeItem(GCAL_TOKEN_KEY);
+  localStorage.removeItem(GCAL_TOKEN_KEY);
+  if (forgetSession) {
+    localStorage.removeItem(GCAL_EVER_CONNECTED_KEY);
+    localStorage.removeItem(GCAL_HINT_KEY);
+  }
 }
 
 // --- Pure event formatting & payload builders ---
@@ -167,9 +200,10 @@ interface GisWindow extends Window {
         initTokenClient: (config: {
           client_id: string;
           scope: string;
+          hint?: string;
           callback: (resp: GisTokenResponse) => void;
           error_callback?: (err: { type?: string; message?: string }) => void;
-        }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
+        }) => { requestAccessToken: (opts?: { prompt?: string; hint?: string }) => void };
         revoke?: (token: string, done?: () => void) => void;
       };
     };
@@ -205,7 +239,7 @@ export function loadGoogleIdentityScript(): Promise<void> {
 
 export async function requestGoogleCalendarAccess(
   clientId: string,
-  prompt: '' | 'consent' | 'select_account' = 'consent'
+  prompt?: '' | 'consent' | 'select_account'
 ): Promise<GcalTokenState> {
   if (!clientId.trim()) {
     throw new Error('Chưa có Google OAuth Client ID.');
@@ -216,10 +250,14 @@ export async function requestGoogleCalendarAccess(
     throw new Error('Google OAuth SDK chưa sẵn sàng.');
   }
 
+  const hint = getSavedLoginHint();
+  const resolvedPrompt = prompt ?? (wasEverConnected() ? '' : 'consent');
+
   return new Promise<GcalTokenState>((resolve, reject) => {
     const client = oauth2.initTokenClient({
       client_id: clientId.trim(),
       scope: GCAL_SCOPE,
+      hint: hint || undefined,
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
           reject(new Error(resp.error_description || resp.error || 'Người dùng đã hủy cấp quyền.'));
@@ -231,12 +269,12 @@ export async function requestGoogleCalendarAccess(
         reject(new Error(err.message || err.type || 'Cửa sổ đăng nhập Google bị đóng hoặc bị chặn.'));
       }
     });
-    client.requestAccessToken({ prompt });
+    client.requestAccessToken({ prompt: resolvedPrompt, hint: hint || undefined });
   });
 }
 
 export function revokeGoogleAccess(token: string): void {
-  clearToken();
+  clearToken(true);
   const oauth2 = (window as GisWindow).google?.accounts?.oauth2;
   if (oauth2?.revoke && token) {
     oauth2.revoke(token);
@@ -274,7 +312,12 @@ async function gcalFetch<T>(token: string, path: string, init?: RequestInit): Pr
 
 export async function listCalendars(token: string): Promise<GcalCalendarItem[]> {
   const res = await gcalFetch<{ items?: GcalCalendarItem[] }>(token, '/users/me/calendarList');
-  return (res.items ?? []).sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
+  const sorted = (res.items ?? []).sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)));
+  const primary = sorted.find((c) => c.primary && c.id.includes('@'));
+  if (primary) {
+    saveLoginHint(primary.id);
+  }
+  return sorted;
 }
 
 export async function listEvents(

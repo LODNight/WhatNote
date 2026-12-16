@@ -6,6 +6,7 @@
     formatEventTimeRange,
     getDefaultClientId,
     getEventDateKey,
+    getSavedLoginHint,
     getStoredToken,
     listCalendars,
     listEvents,
@@ -13,6 +14,7 @@
     revokeGoogleAccess,
     saveClientId,
     updateEvent,
+    wasEverConnected,
     type GcalCalendarItem,
     type GcalEventItem,
     type GcalTokenState
@@ -28,6 +30,8 @@
   let clientId = $state(getDefaultClientId());
   let showClientConfig = $state(!getDefaultClientId());
   let tokenState = $state<GcalTokenState | null>(getStoredToken());
+  let hadPreviousSession = $state(wasEverConnected());
+  let savedEmailHint = $state(getSavedLoginHint());
   let connecting = $state(false);
   let loading = $state(false);
   let apiError = $state('');
@@ -94,7 +98,7 @@
     }
   });
 
-  async function handleConnect(promptMode: '' | 'consent' = 'consent') {
+  async function handleConnect(promptMode?: '' | 'consent') {
     apiError = '';
     const trimmed = clientId.trim();
     if (!trimmed) {
@@ -107,8 +111,10 @@
     try {
       const nextToken = await requestGoogleCalendarAccess(trimmed, promptMode);
       tokenState = nextToken;
+      hadPreviousSession = true;
+      savedEmailHint = getSavedLoginHint();
       showClientConfig = false;
-      onNotify?.('Đã kết nối Google Calendar (toàn quyền đọc & ghi).');
+      onNotify?.('Đã kết nối Google Calendar (phiên được lưu trên trình duyệt).');
     } catch (err) {
       apiError = err instanceof Error ? err.message : 'Không thể kết nối Google Calendar.';
     } finally {
@@ -121,6 +127,8 @@
       revokeGoogleAccess(tokenState.accessToken);
     }
     tokenState = null;
+    hadPreviousSession = false;
+    savedEmailHint = '';
     calendars = [];
     events = [];
     apiError = '';
@@ -283,12 +291,29 @@
         <button
           type="button"
           class="wn-btn wn-btn-primary"
-          onclick={() => handleConnect('consent')}
+          onclick={() => handleConnect()}
           disabled={connecting}
           data-testid="btn-connect-gcal"
         >
-          {connecting ? 'Đang mở đăng nhập Google...' : '🔐 Đăng nhập & Cấp quyền Google Calendar'}
+          {#if connecting}
+            Đang kết nối Google...
+          {:else if hadPreviousSession}
+            ↻ Tiếp tục phiên {savedEmailHint ? `(${savedEmailHint})` : 'Google Calendar'}
+          {:else}
+            🔐 Đăng nhập & Cấp quyền Google Calendar
+          {/if}
         </button>
+
+        {#if hadPreviousSession}
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            onclick={() => handleConnect('consent')}
+            disabled={connecting}
+          >
+            Đổi tài khoản
+          </button>
+        {/if}
 
         <button
           type="button"
@@ -713,5 +738,51 @@
     display: flex;
     gap: 0.3rem;
     flex-shrink: 0;
+  }
+
+  @media (max-width: 640px) {
+    .connect-card, .list-card {
+      padding: 0.95rem;
+    }
+
+    .connect-cta-row .wn-btn-primary {
+      width: 100%;
+    }
+
+    .client-row {
+      flex-direction: column;
+    }
+
+    .list-title-row {
+      width: 100%;
+    }
+
+    .cal-select-inline {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .event-row {
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .event-main {
+      width: 100%;
+      min-width: 0;
+      word-break: break-word;
+    }
+
+    .event-actions {
+      width: 100%;
+      justify-content: flex-end;
+      border-top: 1px dashed var(--line);
+      padding-top: 0.45rem;
+    }
+
+    .field-row {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

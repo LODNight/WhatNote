@@ -11,11 +11,34 @@
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
   const initialUrl = getSavedGcalEmbedUrl();
+  const initialIsMobile =
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
+
   let savedUrl = $state(initialUrl);
   let inputRaw = $state(initialUrl);
   let editing = $state(!initialUrl);
-  let viewMode = $state<GcalViewMode>('MONTH');
+  let isMobile = $state(initialIsMobile);
+  let userPickedMode = $state(false);
+  let viewMode = $state<GcalViewMode>(initialIsMobile ? 'AGENDA' : 'MONTH');
   let errorMsg = $state('');
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      isMobile = e.matches;
+      if (!userPickedMode) {
+        viewMode = e.matches ? 'AGENDA' : 'MONTH';
+      }
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  });
+
+  function setViewMode(next: GcalViewMode) {
+    userPickedMode = true;
+    viewMode = next;
+  }
 
   const iframeSrc = $derived(savedUrl ? withGcalViewMode(savedUrl, viewMode) : '');
 
@@ -61,7 +84,7 @@
             type="button"
             class="wn-btn wn-btn-sm"
             class:wn-btn-primary={viewMode === 'MONTH'}
-            onclick={() => (viewMode = 'MONTH')}
+            onclick={() => setViewMode('MONTH')}
           >
             Tháng
           </button>
@@ -69,7 +92,7 @@
             type="button"
             class="wn-btn wn-btn-sm"
             class:wn-btn-primary={viewMode === 'WEEK'}
-            onclick={() => (viewMode = 'WEEK')}
+            onclick={() => setViewMode('WEEK')}
           >
             Tuần
           </button>
@@ -77,7 +100,7 @@
             type="button"
             class="wn-btn wn-btn-sm"
             class:wn-btn-primary={viewMode === 'AGENDA'}
-            onclick={() => (viewMode = 'AGENDA')}
+            onclick={() => setViewMode('AGENDA')}
           >
             Lịch trình
           </button>
@@ -144,13 +167,18 @@
       </div>
     </form>
   {:else}
+    {#if isMobile && viewMode !== 'AGENDA'}
+      <div class="mobile-tip">
+        Mẹo: Trên màn hình nhỏ, chế độ <strong>Lịch trình</strong> hiển thị vừa khung điện thoại nhất.
+      </div>
+    {/if}
     <div class="iframe-wrap">
       <iframe
         title="Google Calendar"
         src={iframeSrc}
         class="gcal-iframe"
         frameborder="0"
-        scrolling="no"
+        scrolling="auto"
         referrerpolicy="no-referrer-when-downgrade"
       ></iframe>
     </div>
@@ -232,24 +260,46 @@
     gap: 0.35rem;
   }
 
+  .mobile-tip {
+    font-size: 0.82rem;
+    color: var(--ink-secondary);
+    background: var(--note-yellow);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius-sketch-sm);
+    padding: 0.45rem 0.7rem;
+  }
+
   .iframe-wrap {
     width: 100%;
+    max-width: 100%;
     border: 1.5px solid var(--ink);
     border-radius: var(--radius-sketch-sm);
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
     background: #FFFFFF;
   }
 
   .gcal-iframe {
     display: block;
     width: 100%;
-    height: 620px;
+    height: min(72vh, 620px);
+    min-height: 440px;
     border: 0;
   }
 
   @media (max-width: 640px) {
+    .gcal-card {
+      padding: 0.9rem;
+    }
+
+    .gcal-head {
+      align-items: flex-start;
+    }
+
     .gcal-iframe {
-      height: 480px;
+      height: 68vh;
+      min-height: 420px;
     }
   }
 </style>
