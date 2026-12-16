@@ -16,6 +16,12 @@
     listActiveTransactions,
     toggleTaskCompleted
   } from '../lib/db';
+  import {
+    formatEventTimeRange,
+    getStoredToken,
+    listEvents,
+    type GcalEventItem
+  } from '../lib/gcal-api';
 
   let {
     onNavigate,
@@ -31,6 +37,8 @@
   let tasks = $state<Task[]>([]);
   let goals = $state<Goal[]>([]);
   let transactions = $state<Transaction[]>([]);
+  let gcalTodayEvents = $state<GcalEventItem[]>([]);
+  let gcalConnected = $state(false);
   let quickTaskTitle = $state('');
 
   async function loadAll() {
@@ -42,6 +50,23 @@
     tasks = t;
     goals = g;
     transactions = tx;
+
+    const token = getStoredToken();
+    gcalConnected = Boolean(token);
+    if (token) {
+      try {
+        gcalTodayEvents = await listEvents(
+          token.accessToken,
+          'primary',
+          `${today}T00:00:00+07:00`,
+          `${today}T23:59:59+07:00`
+        );
+      } catch {
+        gcalTodayEvents = [];
+      }
+    } else {
+      gcalTodayEvents = [];
+    }
   }
 
   $effect(() => {
@@ -148,8 +173,34 @@
       {/if}
     </section>
 
-    <!-- Right: Goals & Monthly Balance -->
+    <!-- Right: Google Calendar Today, Goals & Monthly Balance -->
     <div class="right-col">
+      <section class="wn-card">
+        <div class="card-head">
+          <h2>Lịch Google hôm nay</h2>
+          <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={() => onNavigate('tasks')}>
+            {gcalConnected ? 'Quản lý lịch →' : 'Kết nối →'}
+          </button>
+        </div>
+
+        {#if !gcalConnected}
+          <div class="empty-box">
+            Chưa kết nối Google Calendar. Vào <strong>Lịch &amp; Việc → 📅 Google Calendar</strong> để đăng nhập và hiện lịch tại đây.
+          </div>
+        {:else if gcalTodayEvents.length === 0}
+          <div class="empty-box">Hôm nay chưa có sự kiện nào trên Google Calendar.</div>
+        {:else}
+          <div class="mini-list">
+            {#each gcalTodayEvents as ev (ev.id)}
+              <div class="mini-task">
+                <span class="wn-badge note-sky font-mono">{formatEventTimeRange(ev)}</span>
+                <span class="mini-task-title">{ev.summary || '(Không tiêu đề)'}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+
       <section class="wn-card">
         <div class="card-head">
           <h2>Tiến độ mục tiêu</h2>

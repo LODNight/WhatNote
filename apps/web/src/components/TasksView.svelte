@@ -14,7 +14,7 @@
     updateTask
   } from '../lib/db';
   import { buildGoogleCalendarEventUrl } from '../lib/gcal';
-  import GoogleCalendarEmbed from './GoogleCalendarEmbed.svelte';
+  import GoogleCalendarApiView from './GoogleCalendarApiView.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
@@ -220,7 +220,7 @@
   </div>
 
   {#if subView === 'gcal'}
-    <GoogleCalendarEmbed {onNotify} />
+    <GoogleCalendarApiView {onNotify} />
   {:else}
   <div class="tasks-layout">
     <form class="wn-card form-card" onsubmit={handleSubmit}>
