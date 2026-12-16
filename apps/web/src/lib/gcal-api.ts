@@ -324,7 +324,8 @@ export async function listEvents(
   token: string,
   calendarId: string,
   timeMinIso: string,
-  timeMaxIso: string
+  timeMaxIso: string,
+  signal?: AbortSignal
 ): Promise<GcalEventItem[]> {
   const params = new URLSearchParams({
     singleEvents: 'true',
@@ -336,7 +337,8 @@ export async function listEvents(
   const encodedId = encodeURIComponent(calendarId);
   const res = await gcalFetch<{ items?: GcalEventItem[] }>(
     token,
-    `/calendars/${encodedId}/events?${params.toString()}`
+    `/calendars/${encodedId}/events?${params.toString()}`,
+    { signal }
   );
   return (res.items ?? []).filter((e) => e.status !== 'cancelled');
 }

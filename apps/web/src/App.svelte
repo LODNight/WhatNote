@@ -193,7 +193,7 @@
     />
   </main>
 {:else if route.tab === 'tasks'}
-  <main class="wn-container">
+  <main class="wn-container wn-container-wide">
     <TasksView onNotify={notify} />
   </main>
 {:else if route.tab === 'goals'}

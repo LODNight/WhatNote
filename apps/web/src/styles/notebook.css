@@ -94,8 +94,7 @@ button, input, select, textarea {
 
 /* Shared Top Navbar */
 .wn-navbar {
-  background: rgba(250, 250, 250, 0.92);
-  backdrop-filter: blur(8px);
+  background: #FAFAFA;
   border-bottom: 1.5px solid var(--ink);
   position: sticky;
   top: 0;
@@ -284,6 +283,10 @@ button, input, select, textarea {
   max-width: 1120px;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 3rem;
+}
+
+.wn-container-wide {
+  max-width: 1380px;
 }
 
 .wn-toast {
