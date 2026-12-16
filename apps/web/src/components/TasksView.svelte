@@ -15,6 +15,7 @@
   } from '../lib/db';
   import { buildGoogleCalendarEventUrl } from '../lib/gcal';
   import GoogleCalendarApiView from './GoogleCalendarApiView.svelte';
+  import ModalDialog from './ModalDialog.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
@@ -25,7 +26,8 @@
   let dateMode = $state<'day' | 'all'>('day');
   let statusFilter = $state<'all' | 'todo' | 'done'>('all');
 
-  // Form
+  // Dialog + Form
+  let modalOpen = $state(false);
   let editingId = $state<string | null>(null);
   let formTitle = $state('');
   let formDate = $state(today);
@@ -86,6 +88,11 @@
     formError = '';
   }
 
+  function openCreateModal() {
+    resetForm();
+    modalOpen = true;
+  }
+
   function startEdit(task: Task) {
     editingId = task.id;
     formTitle = task.title;
@@ -94,6 +101,12 @@
     formPriority = task.priority;
     formNote = task.note;
     formError = '';
+    modalOpen = true;
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    resetForm();
   }
 
   async function handleSubmit(e: SubmitEvent) {
@@ -125,7 +138,7 @@
         dateMode = 'day';
         onNotify?.('Đã thêm công việc mới.');
       }
-      resetForm();
+      closeModal();
       await loadTasks();
     } catch (err) {
       formError = err instanceof Error ? err.message : 'Không thể lưu công việc.';
@@ -144,7 +157,7 @@
 
   async function handleDelete(task: Task) {
     await softDeleteTask(task.id);
-    if (editingId === task.id) resetForm();
+    if (editingId === task.id) closeModal();
     await loadTasks();
     onNotify?.(`Đã xóa việc "${task.title}".`);
   }
@@ -155,7 +168,7 @@
     <div>
       <h1>Lịch & Việc hằng ngày</h1>
       <p class="sub">
-        Quản lý việc theo ngày, hỗ trợ lặp lại tự động (ngày / tuần / tháng).
+        Quản lý việc theo ngày, hỗ trợ lặp lại tự động (ngày / tuần / tháng) & đồng bộ Google Calendar.
       </p>
     </div>
 
@@ -186,34 +199,13 @@
       </div>
 
       {#if subView === 'tasks'}
-        <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, -1))}>
-          ←
-        </button>
         <button
           type="button"
-          class="wn-btn wn-btn-sm"
-          class:wn-btn-primary={dateMode === 'day' && selectedDate === today}
-          onclick={() => selectDay(today)}
+          class="wn-btn wn-btn-primary wn-btn-sm"
+          onclick={openCreateModal}
+          data-testid="btn-open-task-modal"
         >
-          Hôm nay
-        </button>
-        <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, 1))}>
-          →
-        </button>
-        <input
-          type="date"
-          class="wn-input date-input"
-          value={selectedDate}
-          onchange={(e) => selectDay(e.currentTarget.value)}
-          aria-label="Chọn ngày"
-        />
-        <button
-          type="button"
-          class="wn-btn wn-btn-sm"
-          class:wn-btn-primary={dateMode === 'all'}
-          onclick={() => (dateMode = 'all')}
-        >
-          Tất cả ngày
+          + Thêm việc mới
         </button>
       {/if}
     </div>
@@ -222,72 +214,6 @@
   {#if subView === 'gcal'}
     <GoogleCalendarApiView {onNotify} />
   {:else}
-  <div class="tasks-layout">
-    <form class="wn-card form-card" onsubmit={handleSubmit}>
-      <h2>{editingId ? 'Sửa công việc' : 'Thêm việc mới'}</h2>
-
-      <div class="field">
-        <label class="wn-label" for="taskTitle">Tên công việc</label>
-        <input
-          id="taskTitle"
-          type="text"
-          class="wn-input"
-          placeholder="Ví dụ: Soạn bài giảng JSA18..."
-          bind:value={formTitle}
-          required
-        />
-      </div>
-
-      <div class="field-row">
-        <div class="field">
-          <label class="wn-label" for="taskDate">Ngày thực hiện</label>
-          <input id="taskDate" type="date" class="wn-input" bind:value={formDate} required />
-        </div>
-        <div class="field">
-          <label class="wn-label" for="taskPriority">Ưu tiên</label>
-          <select id="taskPriority" class="wn-select" bind:value={formPriority}>
-            <option value="high">Cao</option>
-            <option value="normal">Bình thường</option>
-            <option value="low">Thấp</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="field">
-        <label class="wn-label" for="taskRecurrence">Lặp lại</label>
-        <select id="taskRecurrence" class="wn-select" bind:value={formRecurrence}>
-          <option value="none">Không lặp</option>
-          <option value="daily">Hằng ngày</option>
-          <option value="weekly">Hằng tuần</option>
-          <option value="monthly">Hằng tháng</option>
-        </select>
-      </div>
-
-      <div class="field">
-        <label class="wn-label" for="taskNote">Ghi chú</label>
-        <textarea
-          id="taskNote"
-          rows="2"
-          class="wn-textarea"
-          placeholder="Chi tiết thêm (không bắt buộc)..."
-          bind:value={formNote}
-        ></textarea>
-      </div>
-
-      {#if formError}
-        <div class="form-error">{formError}</div>
-      {/if}
-
-      <div class="form-actions">
-        <button type="submit" class="wn-btn wn-btn-primary" data-testid="btn-save-task">
-          {editingId ? 'Lưu thay đổi' : '+ Thêm việc'}
-        </button>
-        {#if editingId}
-          <button type="button" class="wn-btn wn-btn-ghost" onclick={resetForm}>Hủy</button>
-        {/if}
-      </div>
-    </form>
-
     <section class="wn-card list-card">
       <div class="list-header">
         <div>
@@ -297,16 +223,50 @@
           <span class="sub">Hoàn thành {dayStats.done}/{dayStats.total}</span>
         </div>
 
-        <div class="filter-pills">
-          <button type="button" class="wn-btn wn-btn-sm" class:wn-btn-primary={statusFilter === 'all'} onclick={() => (statusFilter = 'all')}>Tất cả</button>
-          <button type="button" class="wn-btn wn-btn-sm" class:wn-btn-primary={statusFilter === 'todo'} onclick={() => (statusFilter = 'todo')}>Chưa xong</button>
-          <button type="button" class="wn-btn wn-btn-sm" class:wn-btn-primary={statusFilter === 'done'} onclick={() => (statusFilter = 'done')}>Đã xong</button>
+        <div class="list-toolbar">
+          <div class="date-nav">
+            <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, -1))}>
+              ←
+            </button>
+            <button
+              type="button"
+              class="wn-btn wn-btn-sm"
+              class:wn-btn-primary={dateMode === 'day' && selectedDate === today}
+              onclick={() => selectDay(today)}
+            >
+              Hôm nay
+            </button>
+            <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, 1))}>
+              →
+            </button>
+            <input
+              type="date"
+              class="wn-input date-input"
+              value={selectedDate}
+              onchange={(e) => selectDay(e.currentTarget.value)}
+              aria-label="Chọn ngày"
+            />
+            <button
+              type="button"
+              class="wn-btn wn-btn-sm"
+              class:wn-btn-primary={dateMode === 'all'}
+              onclick={() => (dateMode = 'all')}
+            >
+              Tất cả ngày
+            </button>
+          </div>
+
+          <div class="filter-pills">
+            <button type="button" class="wn-btn wn-btn-sm" class:wn-btn-primary={statusFilter === 'all'} onclick={() => (statusFilter = 'all')}>Tất cả</button>
+            <button type="button" class="wn-btn wn-btn-sm" class:wn-btn-primary={statusFilter === 'todo'} onclick={() => (statusFilter = 'todo')}>Chưa xong</button>
+            <button type="button" class="wn-btn wn-btn-sm" class:wn-btn-primary={statusFilter === 'done'} onclick={() => (statusFilter = 'done')}>Đã xong</button>
+          </div>
         </div>
       </div>
 
       {#if visibleTasks.length === 0}
         <div class="empty-box">
-          Không có công việc nào phù hợp bộ lọc hiện tại.
+          Không có công việc nào phù hợp bộ lọc hiện tại. Bấm <strong>+ Thêm việc mới</strong> để tạo.
         </div>
       {:else}
         <div class="task-list">
@@ -355,9 +315,75 @@
         </div>
       {/if}
     </section>
-  </div>
   {/if}
 </div>
+
+<ModalDialog
+  open={modalOpen}
+  title={editingId ? 'Sửa công việc' : 'Thêm việc mới'}
+  onClose={closeModal}
+>
+  <form onsubmit={handleSubmit}>
+    <div class="field">
+      <label class="wn-label" for="taskTitle">Tên công việc</label>
+      <input
+        id="taskTitle"
+        type="text"
+        class="wn-input"
+        placeholder="Ví dụ: Soạn bài giảng JSA18..."
+        bind:value={formTitle}
+        required
+      />
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label class="wn-label" for="taskDate">Ngày thực hiện</label>
+        <input id="taskDate" type="date" class="wn-input" bind:value={formDate} required />
+      </div>
+      <div class="field">
+        <label class="wn-label" for="taskPriority">Ưu tiên</label>
+        <select id="taskPriority" class="wn-select" bind:value={formPriority}>
+          <option value="high">Cao</option>
+          <option value="normal">Bình thường</option>
+          <option value="low">Thấp</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="wn-label" for="taskRecurrence">Lặp lại</label>
+      <select id="taskRecurrence" class="wn-select" bind:value={formRecurrence}>
+        <option value="none">Không lặp</option>
+        <option value="daily">Hằng ngày</option>
+        <option value="weekly">Hằng tuần</option>
+        <option value="monthly">Hằng tháng</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="wn-label" for="taskNote">Ghi chú</label>
+      <textarea
+        id="taskNote"
+        rows="2"
+        class="wn-textarea"
+        placeholder="Chi tiết thêm (không bắt buộc)..."
+        bind:value={formNote}
+      ></textarea>
+    </div>
+
+    {#if formError}
+      <div class="form-error">{formError}</div>
+    {/if}
+
+    <div class="form-actions">
+      <button type="submit" class="wn-btn wn-btn-primary" data-testid="btn-save-task">
+        {editingId ? 'Lưu thay đổi' : '+ Thêm việc'}
+      </button>
+      <button type="button" class="wn-btn wn-btn-ghost" onclick={closeModal}>Hủy</button>
+    </div>
+  </form>
+</ModalDialog>
 
 <style>
   .section-bar {
@@ -382,14 +408,13 @@
   .date-controls {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.5rem;
     flex-wrap: wrap;
   }
 
   .subview-switch {
     display: inline-flex;
     gap: 0.35rem;
-    margin-right: 0.35rem;
   }
 
   .date-input {
@@ -397,22 +422,32 @@
     padding: 0.35rem 0.6rem;
   }
 
-  .tasks-layout {
-    display: grid;
-    grid-template-columns: minmax(290px, 360px) 1fr;
-    gap: 1.25rem;
-    align-items: start;
-  }
-
-  @media (max-width: 860px) {
-    .tasks-layout {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .form-card h2, .list-card h2 {
+  .list-card h2 {
     font-size: 1.4rem;
-    margin-bottom: 0.85rem;
+    margin-bottom: 0.1rem;
+  }
+
+  .list-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+  }
+
+  .list-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+  }
+
+  .date-nav, .filter-pills {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
   }
 
   .field {
@@ -438,24 +473,8 @@
   .form-actions {
     display: flex;
     gap: 0.5rem;
-  }
-
-  .list-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    margin-bottom: 0.9rem;
-  }
-
-  .list-header h2 {
-    margin-bottom: 0.1rem;
-  }
-
-  .filter-pills {
-    display: flex;
-    gap: 0.35rem;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
   }
 
   .empty-box {

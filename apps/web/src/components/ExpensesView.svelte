@@ -17,6 +17,7 @@
     softDeleteTransaction,
     updateTransaction
   } from '../lib/db';
+  import ModalDialog from './ModalDialog.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
@@ -25,7 +26,8 @@
   let filterType = $state<'all' | TransactionType>('all');
   let filterCategory = $state<string>('all');
 
-  // Form state
+  // Dialog + Form state
+  let modalOpen = $state(false);
   let editingId = $state<string | null>(null);
   let formType = $state<TransactionType>('expense');
   let formAmount = $state<string>('');
@@ -87,6 +89,11 @@
     formError = '';
   }
 
+  function openCreateModal() {
+    resetForm();
+    modalOpen = true;
+  }
+
   function startEdit(tx: Transaction) {
     editingId = tx.id;
     formType = tx.type;
@@ -95,6 +102,12 @@
     formDate = tx.date;
     formNote = tx.note;
     formError = '';
+    modalOpen = true;
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    resetForm();
   }
 
   async function handleSubmit(e: SubmitEvent) {
@@ -127,7 +140,7 @@
         selectedMonth = getMonthKey(formDate);
         onNotify?.('Đã thêm khoản mới.');
       }
-      resetForm();
+      closeModal();
       await loadData();
     } catch (err) {
       formError = err instanceof Error ? err.message : 'Không thể lưu khoản này.';
@@ -136,7 +149,7 @@
 
   async function handleDelete(tx: Transaction) {
     await softDeleteTransaction(tx.id);
-    if (editingId === tx.id) resetForm();
+    if (editingId === tx.id) closeModal();
     await loadData();
     onNotify?.(`Đã xóa "${tx.category}" (${formatVnd(tx.amount)}).`);
   }
@@ -193,6 +206,14 @@
       <button type="button" class="wn-btn wn-btn-sm" onclick={() => fileInputEl?.click()}>
         ↑ Nhập sao lưu
       </button>
+      <button
+        type="button"
+        class="wn-btn wn-btn-primary wn-btn-sm"
+        onclick={openCreateModal}
+        data-testid="btn-open-tx-modal"
+      >
+        + Ghi khoản mới
+      </button>
       <input
         bind:this={fileInputEl}
         type="file"
@@ -221,107 +242,8 @@
     </div>
   </section>
 
-  <div class="expenses-layout">
-    <!-- Left: Add / Edit Form + Breakdown -->
-    <div class="left-col">
-      <form class="wn-card form-card" onsubmit={handleSubmit}>
-        <h2>{editingId ? 'Sửa khoản thu / chi' : 'Ghi khoản mới'}</h2>
-
-        <div class="type-toggle" role="group" aria-label="Loại giao dịch">
-          <button
-            type="button"
-            class="wn-btn wn-btn-sm"
-            class:wn-btn-primary={formType === 'expense'}
-            onclick={() => switchFormType('expense')}
-          >
-            Chi tiêu
-          </button>
-          <button
-            type="button"
-            class="wn-btn wn-btn-sm"
-            class:wn-btn-primary={formType === 'income'}
-            onclick={() => switchFormType('income')}
-          >
-            Thu nhập
-          </button>
-        </div>
-
-        <div class="field">
-          <label class="wn-label" for="txAmount">Số tiền (VND)</label>
-          <input
-            id="txAmount"
-            type="number"
-            min="1"
-            step="1"
-            inputmode="numeric"
-            class="wn-input font-mono"
-            placeholder="45000"
-            bind:value={formAmount}
-            required
-          />
-        </div>
-
-        <div class="field-row">
-          <div class="field">
-            <label class="wn-label" for="txCategory">Danh mục</label>
-            <select id="txCategory" class="wn-select" bind:value={formCategory}>
-              {#each categoriesForForm as cat}
-                <option value={cat}>{cat}</option>
-              {/each}
-            </select>
-          </div>
-          <div class="field">
-            <label class="wn-label" for="txDate">Ngày</label>
-            <input id="txDate" type="date" class="wn-input" bind:value={formDate} required />
-          </div>
-        </div>
-
-        <div class="field">
-          <label class="wn-label" for="txNote">Ghi chú</label>
-          <input
-            id="txNote"
-            type="text"
-            class="wn-input"
-            placeholder="Ví dụ: Cơm trưa, cà phê..."
-            bind:value={formNote}
-          />
-        </div>
-
-        {#if formError}
-          <div class="form-error">{formError}</div>
-        {/if}
-
-        <div class="form-actions">
-          <button type="submit" class="wn-btn wn-btn-primary" data-testid="btn-save-tx">
-            {editingId ? 'Lưu thay đổi' : '+ Thêm khoản'}
-          </button>
-          {#if editingId}
-            <button type="button" class="wn-btn wn-btn-ghost" onclick={resetForm}>Hủy</button>
-          {/if}
-        </div>
-      </form>
-
-      {#if summary.expenseByCategory.length > 0}
-        <section class="wn-card breakdown-card">
-          <h3>Phân bổ chi tiêu tháng {selectedMonth}</h3>
-          <div class="breakdown-list">
-            {#each summary.expenseByCategory as item}
-              <div class="breakdown-row">
-                <div class="breakdown-head">
-                  <span>{item.category}</span>
-                  <span class="font-mono">{formatVnd(item.amount)} ({item.percent}%)</span>
-                </div>
-                <div class="bar-track">
-                  <div class="bar-fill" style="width: {item.percent}%"></div>
-                </div>
-              </div>
-            {/each}
-          </div>
-        </section>
-      {/if}
-    </div>
-
-    <!-- Right: Transaction List -->
+  <div class="expenses-content" class:has-breakdown={summary.expenseByCategory.length > 0}>
+    <!-- Transaction List -->
     <section class="wn-card list-card">
       <div class="list-header">
         <h2>Lịch sử tháng {selectedMonth}</h2>
@@ -342,7 +264,7 @@
 
       {#if monthTransactions.length === 0}
         <div class="empty-box">
-          Chưa có khoản thu/chi nào trong tháng <strong>{selectedMonth}</strong>.
+          Chưa có khoản thu/chi nào trong tháng <strong>{selectedMonth}</strong>. Bấm <strong>+ Ghi khoản mới</strong> để thêm.
         </div>
       {:else}
         <div class="tx-list">
@@ -378,8 +300,106 @@
         </div>
       {/if}
     </section>
+
+    {#if summary.expenseByCategory.length > 0}
+      <section class="wn-card breakdown-card">
+        <h3>Phân bổ chi tiêu tháng {selectedMonth}</h3>
+        <div class="breakdown-list">
+          {#each summary.expenseByCategory as item}
+            <div class="breakdown-row">
+              <div class="breakdown-head">
+                <span>{item.category}</span>
+                <span class="font-mono">{formatVnd(item.amount)} ({item.percent}%)</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" style="width: {item.percent}%"></div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
   </div>
 </div>
+
+<ModalDialog
+  open={modalOpen}
+  title={editingId ? 'Sửa khoản thu / chi' : 'Ghi khoản mới'}
+  onClose={closeModal}
+>
+  <form onsubmit={handleSubmit}>
+    <div class="type-toggle" role="group" aria-label="Loại giao dịch">
+      <button
+        type="button"
+        class="wn-btn wn-btn-sm"
+        class:wn-btn-primary={formType === 'expense'}
+        onclick={() => switchFormType('expense')}
+      >
+        Chi tiêu
+      </button>
+      <button
+        type="button"
+        class="wn-btn wn-btn-sm"
+        class:wn-btn-primary={formType === 'income'}
+        onclick={() => switchFormType('income')}
+      >
+        Thu nhập
+      </button>
+    </div>
+
+    <div class="field">
+      <label class="wn-label" for="txAmount">Số tiền (VND)</label>
+      <input
+        id="txAmount"
+        type="number"
+        min="1"
+        step="1"
+        inputmode="numeric"
+        class="wn-input font-mono"
+        placeholder="45000"
+        bind:value={formAmount}
+        required
+      />
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label class="wn-label" for="txCategory">Danh mục</label>
+        <select id="txCategory" class="wn-select" bind:value={formCategory}>
+          {#each categoriesForForm as cat}
+            <option value={cat}>{cat}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="field">
+        <label class="wn-label" for="txDate">Ngày</label>
+        <input id="txDate" type="date" class="wn-input" bind:value={formDate} required />
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="wn-label" for="txNote">Ghi chú</label>
+      <input
+        id="txNote"
+        type="text"
+        class="wn-input"
+        placeholder="Ví dụ: Cơm trưa, cà phê..."
+        bind:value={formNote}
+      />
+    </div>
+
+    {#if formError}
+      <div class="form-error">{formError}</div>
+    {/if}
+
+    <div class="form-actions">
+      <button type="submit" class="wn-btn wn-btn-primary" data-testid="btn-save-tx">
+        {editingId ? 'Lưu thay đổi' : '+ Thêm khoản'}
+      </button>
+      <button type="button" class="wn-btn wn-btn-ghost" onclick={closeModal}>Hủy</button>
+    </div>
+  </form>
+</ModalDialog>
 
 <style>
   .section-bar {
@@ -448,26 +468,24 @@
   .income { color: var(--success-ink); }
   .expense, .negative { color: var(--danger-ink); }
 
-  .expenses-layout {
+  .expenses-content {
     display: grid;
-    grid-template-columns: minmax(290px, 370px) 1fr;
+    grid-template-columns: 1fr;
     gap: 1.25rem;
     align-items: start;
   }
 
+  .expenses-content.has-breakdown {
+    grid-template-columns: 1.45fr minmax(260px, 340px);
+  }
+
   @media (max-width: 860px) {
-    .expenses-layout {
+    .expenses-content.has-breakdown {
       grid-template-columns: 1fr;
     }
   }
 
-  .left-col {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .form-card h2, .list-card h2, .breakdown-card h3 {
+  .list-card h2, .breakdown-card h3 {
     font-size: 1.4rem;
     margin-bottom: 0.85rem;
   }
@@ -503,6 +521,8 @@
   .form-actions {
     display: flex;
     gap: 0.5rem;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
   }
 
   .breakdown-list {

@@ -18,6 +18,7 @@
     type GcalTokenState
   } from '../lib/gcal-api';
   import GoogleCalendarEmbed from './GoogleCalendarEmbed.svelte';
+  import ModalDialog from './ModalDialog.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
@@ -36,7 +37,8 @@
   let rangeMode = $state<'today' | 'week' | 'month'>('week');
   let events = $state<GcalEventItem[]>([]);
 
-  // Event form state
+  // Dialog + Event form state
+  let modalOpen = $state(false);
   let editingEventId = $state<string | null>(null);
   let formSummary = $state('');
   let formDate = $state(today);
@@ -136,6 +138,16 @@
     formDescription = '';
   }
 
+  function openCreateModal() {
+    resetForm();
+    modalOpen = true;
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    resetForm();
+  }
+
   function startEditEvent(ev: GcalEventItem) {
     editingEventId = ev.id;
     formSummary = ev.summary ?? '';
@@ -152,6 +164,7 @@
       formStartTime = `${String(s.getHours()).padStart(2, '0')}:${String(s.getMinutes()).padStart(2, '0')}`;
       formEndTime = `${String(e.getHours()).padStart(2, '0')}:${String(e.getMinutes()).padStart(2, '0')}`;
     }
+    modalOpen = true;
   }
 
   async function handleSaveEvent(e: SubmitEvent) {
@@ -176,7 +189,7 @@
         await createEvent(tokenState.accessToken, selectedCalendarId, draft);
         onNotify?.('Đã tạo sự kiện mới lên Google Calendar.');
       }
-      resetForm();
+      closeModal();
       await loadCalendarsAndEvents(tokenState.accessToken);
     } catch (err) {
       apiError = err instanceof Error ? err.message : 'Không thể lưu sự kiện.';
@@ -190,7 +203,7 @@
     apiError = '';
     try {
       await deleteEvent(tokenState.accessToken, selectedCalendarId, ev.id);
-      if (editingEventId === ev.id) resetForm();
+      if (editingEventId === ev.id) closeModal();
       await loadCalendarsAndEvents(tokenState.accessToken);
       onNotify?.(`Đã xóa sự kiện "${ev.summary || '(Không tiêu đề)'}" trên Google Calendar.`);
     } catch (err) {
@@ -227,6 +240,14 @@
         <span class="wn-badge wn-badge-local">Đã kết nối (Toàn quyền)</span>
         <button
           type="button"
+          class="wn-btn wn-btn-primary wn-btn-sm"
+          onclick={openCreateModal}
+          data-testid="btn-open-gcal-event-modal"
+        >
+          + Tạo sự kiện
+        </button>
+        <button
+          type="button"
           class="wn-btn wn-btn-sm"
           onclick={() => tokenState && loadCalendarsAndEvents(tokenState.accessToken)}
           disabled={loading}
@@ -245,13 +266,13 @@
   {:else if !tokenState}
     <section class="wn-card connect-card">
       <div class="connect-top">
-        <div>
+        <div class="connect-copy">
           <h2>Kết nối Google Calendar (Toàn quyền 2 chiều)</h2>
           <p class="sub">
             Đọc tất cả lịch riêng tư và tạo, sửa, xóa sự kiện trực tiếp từ WhatNote. Dữ liệu đồng bộ thẳng với Google Calendar của bạn.
           </p>
         </div>
-        <span class="wn-badge note-yellow">OAuth 2.0</span>
+        <span class="wn-badge note-yellow badge-nowrap">OAuth 2.0</span>
       </div>
 
       {#if apiError}
@@ -311,175 +332,187 @@
       <div class="form-error">{apiError}</div>
     {/if}
 
-    <div class="api-layout">
-      <!-- Left: Create / Edit Google Calendar Event -->
-      <form class="wn-card form-card" onsubmit={handleSaveEvent}>
-        <h2>{editingEventId ? 'Sửa sự kiện Google' : 'Tạo sự kiện Google Calendar'}</h2>
-
-        {#if calendars.length > 0}
-          <div class="field">
-            <label class="wn-label" for="calSelect">Chọn lịch</label>
-            <select id="calSelect" class="wn-select" bind:value={selectedCalendarId}>
+    <section class="wn-card list-card">
+      <div class="list-header">
+        <div class="list-title-row">
+          <h2>Sự kiện Google Calendar</h2>
+          {#if calendars.length > 0}
+            <select class="wn-select cal-select-inline" bind:value={selectedCalendarId} aria-label="Chọn lịch Google">
               {#each calendars as cal}
                 <option value={cal.id}>
                   {cal.primary ? `★ ${cal.summary} (Chính)` : cal.summary}
                 </option>
               {/each}
             </select>
-          </div>
-        {/if}
-
-        <div class="field">
-          <label class="wn-label" for="evSummary">Tên sự kiện</label>
-          <input
-            id="evSummary"
-            type="text"
-            class="wn-input"
-            placeholder="Ví dụ: Dạy lớp JSA18, Họp phụ huynh..."
-            bind:value={formSummary}
-            required
-          />
-        </div>
-
-        <div class="field-row">
-          <div class="field">
-            <label class="wn-label" for="evDate">Ngày</label>
-            <input id="evDate" type="date" class="wn-input" bind:value={formDate} required />
-          </div>
-          <div class="field check-field">
-            <label class="allday-check">
-              <input type="checkbox" bind:checked={formAllDay} />
-              <span>Cả ngày</span>
-            </label>
-          </div>
-        </div>
-
-        {#if !formAllDay}
-          <div class="field-row">
-            <div class="field">
-              <label class="wn-label" for="evStart">Bắt đầu</label>
-              <input id="evStart" type="time" class="wn-input font-mono" bind:value={formStartTime} required />
-            </div>
-            <div class="field">
-              <label class="wn-label" for="evEnd">Kết thúc</label>
-              <input id="evEnd" type="time" class="wn-input font-mono" bind:value={formEndTime} required />
-            </div>
-          </div>
-        {/if}
-
-        <div class="field">
-          <label class="wn-label" for="evLocation">Địa điểm / Link Meet</label>
-          <input
-            id="evLocation"
-            type="text"
-            class="wn-input"
-            placeholder="Phòng học hoặc link họp..."
-            bind:value={formLocation}
-          />
-        </div>
-
-        <div class="field">
-          <label class="wn-label" for="evDesc">Mô tả</label>
-          <textarea
-            id="evDesc"
-            rows="2"
-            class="wn-textarea"
-            placeholder="Ghi chú cho sự kiện..."
-            bind:value={formDescription}
-          ></textarea>
-        </div>
-
-        <div class="form-actions">
-          <button type="submit" class="wn-btn wn-btn-primary" disabled={savingEvent}>
-            {savingEvent ? 'Đang lưu...' : editingEventId ? 'Lưu lên Google' : '+ Tạo sự kiện'}
-          </button>
-          {#if editingEventId}
-            <button type="button" class="wn-btn wn-btn-ghost" onclick={resetForm}>Hủy</button>
           {/if}
         </div>
-      </form>
 
-      <!-- Right: Events List -->
-      <section class="wn-card list-card">
-        <div class="list-header">
-          <h2>Sự kiện Google Calendar</h2>
-          <div class="range-pills">
-            <button
-              type="button"
-              class="wn-btn wn-btn-sm"
-              class:wn-btn-primary={rangeMode === 'today'}
-              onclick={() => (rangeMode = 'today')}
-            >
-              Hôm nay
-            </button>
-            <button
-              type="button"
-              class="wn-btn wn-btn-sm"
-              class:wn-btn-primary={rangeMode === 'week'}
-              onclick={() => (rangeMode = 'week')}
-            >
-              7 ngày tới
-            </button>
-            <button
-              type="button"
-              class="wn-btn wn-btn-sm"
-              class:wn-btn-primary={rangeMode === 'month'}
-              onclick={() => (rangeMode = 'month')}
-            >
-              30 ngày tới
-            </button>
-          </div>
+        <div class="range-pills">
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            class:wn-btn-primary={rangeMode === 'today'}
+            onclick={() => (rangeMode = 'today')}
+          >
+            Hôm nay
+          </button>
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            class:wn-btn-primary={rangeMode === 'week'}
+            onclick={() => (rangeMode = 'week')}
+          >
+            7 ngày tới
+          </button>
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            class:wn-btn-primary={rangeMode === 'month'}
+            onclick={() => (rangeMode = 'month')}
+          >
+            30 ngày tới
+          </button>
         </div>
+      </div>
 
-        {#if loading}
-          <div class="empty-box">Đang tải sự kiện từ Google Calendar...</div>
-        {:else if events.length === 0}
-          <div class="empty-box">Không có sự kiện nào trong khoảng thời gian này.</div>
-        {:else}
-          <div class="events-list">
-            {#each events as ev (ev.id)}
-              <article class="event-row">
-                <div class="event-main">
-                  <div class="event-top">
-                    <span class="wn-badge note-sky font-mono">{getEventDateKey(ev)}</span>
-                    <span class="wn-badge note-yellow font-mono">{formatEventTimeRange(ev)}</span>
-                  </div>
-                  <div class="event-title">{ev.summary || '(Không tiêu đề)'}</div>
-                  {#if ev.location}
-                    <div class="event-meta">📍 {ev.location}</div>
-                  {/if}
-                  {#if ev.description}
-                    <div class="event-desc">{ev.description}</div>
-                  {/if}
+      {#if loading}
+        <div class="empty-box">Đang tải sự kiện từ Google Calendar...</div>
+      {:else if events.length === 0}
+        <div class="empty-box">
+          Không có sự kiện nào trong khoảng thời gian này. Bấm <strong>+ Tạo sự kiện</strong> để thêm mới.
+        </div>
+      {:else}
+        <div class="events-list">
+          {#each events as ev (ev.id)}
+            <article class="event-row">
+              <div class="event-main">
+                <div class="event-top">
+                  <span class="wn-badge note-sky font-mono">{getEventDateKey(ev)}</span>
+                  <span class="wn-badge note-yellow font-mono">{formatEventTimeRange(ev)}</span>
                 </div>
+                <div class="event-title">{ev.summary || '(Không tiêu đề)'}</div>
+                {#if ev.location}
+                  <div class="event-meta">📍 {ev.location}</div>
+                {/if}
+                {#if ev.description}
+                  <div class="event-desc">{ev.description}</div>
+                {/if}
+              </div>
 
-                <div class="event-actions">
-                  {#if ev.htmlLink}
-                    <a
-                      href={ev.htmlLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="wn-btn wn-btn-sm wn-btn-ghost"
-                      title="Mở trên Google Calendar"
-                    >
-                      ↗
-                    </a>
-                  {/if}
-                  <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={() => startEditEvent(ev)}>
-                    Sửa
-                  </button>
-                  <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDeleteEvent(ev)}>
-                    Xóa
-                  </button>
-                </div>
-              </article>
-            {/each}
-          </div>
-        {/if}
-      </section>
-    </div>
+              <div class="event-actions">
+                {#if ev.htmlLink}
+                  <a
+                    href={ev.htmlLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="wn-btn wn-btn-sm wn-btn-ghost"
+                    title="Mở trên Google Calendar"
+                  >
+                    ↗
+                  </a>
+                {/if}
+                <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={() => startEditEvent(ev)}>
+                  Sửa
+                </button>
+                <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDeleteEvent(ev)}>
+                  Xóa
+                </button>
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
+    </section>
   {/if}
 </div>
+
+<ModalDialog
+  open={modalOpen}
+  title={editingEventId ? 'Sửa sự kiện Google' : 'Tạo sự kiện Google Calendar'}
+  onClose={closeModal}
+>
+  <form onsubmit={handleSaveEvent}>
+    {#if calendars.length > 0}
+      <div class="field">
+        <label class="wn-label" for="calSelect">Chọn lịch</label>
+        <select id="calSelect" class="wn-select" bind:value={selectedCalendarId}>
+          {#each calendars as cal}
+            <option value={cal.id}>
+              {cal.primary ? `★ ${cal.summary} (Chính)` : cal.summary}
+            </option>
+          {/each}
+        </select>
+      </div>
+    {/if}
+
+    <div class="field">
+      <label class="wn-label" for="evSummary">Tên sự kiện</label>
+      <input
+        id="evSummary"
+        type="text"
+        class="wn-input"
+        placeholder="Ví dụ: Dạy lớp JSA18, Họp phụ huynh..."
+        bind:value={formSummary}
+        required
+      />
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label class="wn-label" for="evDate">Ngày</label>
+        <input id="evDate" type="date" class="wn-input" bind:value={formDate} required />
+      </div>
+      <div class="field check-field">
+        <label class="allday-check">
+          <input type="checkbox" bind:checked={formAllDay} />
+          <span>Cả ngày</span>
+        </label>
+      </div>
+    </div>
+
+    {#if !formAllDay}
+      <div class="field-row">
+        <div class="field">
+          <label class="wn-label" for="evStart">Bắt đầu</label>
+          <input id="evStart" type="time" class="wn-input font-mono" bind:value={formStartTime} required />
+        </div>
+        <div class="field">
+          <label class="wn-label" for="evEnd">Kết thúc</label>
+          <input id="evEnd" type="time" class="wn-input font-mono" bind:value={formEndTime} required />
+        </div>
+      </div>
+    {/if}
+
+    <div class="field">
+      <label class="wn-label" for="evLocation">Địa điểm / Link Meet</label>
+      <input
+        id="evLocation"
+        type="text"
+        class="wn-input"
+        placeholder="Phòng học hoặc link họp..."
+        bind:value={formLocation}
+      />
+    </div>
+
+    <div class="field">
+      <label class="wn-label" for="evDesc">Mô tả</label>
+      <textarea
+        id="evDesc"
+        rows="2"
+        class="wn-textarea"
+        placeholder="Ghi chú cho sự kiện..."
+        bind:value={formDescription}
+      ></textarea>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="wn-btn wn-btn-primary" disabled={savingEvent}>
+        {savingEvent ? 'Đang lưu...' : editingEventId ? 'Lưu lên Google' : '+ Tạo sự kiện'}
+      </button>
+      <button type="button" class="wn-btn wn-btn-ghost" onclick={closeModal}>Hủy</button>
+    </div>
+  </form>
+</ModalDialog>
 
 <style>
   .gcal-api-wrap {
@@ -514,7 +547,16 @@
     justify-content: space-between;
     align-items: flex-start;
     gap: 0.75rem;
-    flex-wrap: wrap;
+  }
+
+  .connect-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .badge-nowrap {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .connect-top h2 {
@@ -559,22 +601,32 @@
     font-size: 0.86rem;
   }
 
-  .api-layout {
-    display: grid;
-    grid-template-columns: minmax(290px, 370px) 1fr;
-    gap: 1.25rem;
-    align-items: start;
-  }
-
-  @media (max-width: 860px) {
-    .api-layout {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .form-card h2, .list-card h2 {
+  .list-card h2 {
     font-size: 1.4rem;
-    margin-bottom: 0.85rem;
+    margin-bottom: 0;
+  }
+
+  .list-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+  }
+
+  .list-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .cal-select-inline {
+    width: auto;
+    min-width: 210px;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.86rem;
   }
 
   .field {
@@ -606,19 +658,8 @@
   .form-actions {
     display: flex;
     gap: 0.5rem;
-  }
-
-  .list-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    margin-bottom: 0.9rem;
-  }
-
-  .list-header h2 {
-    margin-bottom: 0;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
   }
 
   .empty-box {

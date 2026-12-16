@@ -10,6 +10,7 @@
     softDeleteGoal,
     updateGoal
   } from '../lib/db';
+  import ModalDialog from './ModalDialog.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
@@ -23,6 +24,7 @@
   ];
 
   let goals = $state<Goal[]>([]);
+  let modalOpen = $state(false);
   let formTitle = $state('');
   let formDescription = $state('');
   let formDeadline = $state('');
@@ -38,6 +40,21 @@
   $effect(() => {
     void loadGoals();
   });
+
+  function openCreateModal() {
+    formTitle = '';
+    formDescription = '';
+    formDeadline = '';
+    formColor = 'yellow';
+    formStepsText = '';
+    formError = '';
+    modalOpen = true;
+  }
+
+  function closeModal() {
+    modalOpen = false;
+    formError = '';
+  }
 
   async function handleCreateGoal(e: SubmitEvent) {
     e.preventDefault();
@@ -65,10 +82,7 @@
         color: formColor,
         steps
       });
-      formTitle = '';
-      formDescription = '';
-      formDeadline = '';
-      formStepsText = '';
+      closeModal();
       await loadGoals();
       onNotify?.('Đã tạo mục tiêu mới.');
     } catch (err) {
@@ -113,162 +127,177 @@
       <h1>Mục tiêu cá nhân</h1>
       <p class="sub">Đặt hạn hoàn thành, chia thành từng bước nhỏ và theo dõi tiến độ trực quan.</p>
     </div>
+
+    <button
+      type="button"
+      class="wn-btn wn-btn-primary wn-btn-sm"
+      onclick={openCreateModal}
+      data-testid="btn-open-goal-modal"
+    >
+      + Tạo mục tiêu mới
+    </button>
   </div>
 
-  <div class="goals-layout">
-    <form class="wn-card form-card" onsubmit={handleCreateGoal}>
-      <h2>Tạo mục tiêu mới</h2>
-
-      <div class="field">
-        <label class="wn-label" for="goalTitle">Tên mục tiêu</label>
-        <input
-          id="goalTitle"
-          type="text"
-          class="wn-input"
-          placeholder="Ví dụ: Hoàn thành WhatNote v1"
-          bind:value={formTitle}
-          required
-        />
+  <section class="goals-grid" aria-label="Danh sách mục tiêu">
+    {#if goals.length === 0}
+      <div class="wn-card empty-box">
+        Chưa có mục tiêu nào. Bấm <strong>+ Tạo mục tiêu mới</strong> để tạo giấy note mục tiêu đầu tiên!
       </div>
+    {:else}
+      {#each goals as goal (goal.id)}
+        {@const prog = calcGoalProgress(goal)}
+        <article class="wn-sticky note-{goal.color} goal-card" data-testid="goal-card">
+          <div class="goal-head">
+            <div>
+              <h2>{goal.title}</h2>
+              {#if goal.deadline}
+                <div class="goal-deadline font-mono">Hạn: {goal.deadline}</div>
+              {/if}
+            </div>
+            <button
+              type="button"
+              class="wn-btn wn-btn-sm wn-btn-danger"
+              onclick={() => handleDeleteGoal(goal)}
+            >
+              Xóa
+            </button>
+          </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label class="wn-label" for="goalDeadline">Hạn hoàn thành</label>
-          <input id="goalDeadline" type="date" class="wn-input" bind:value={formDeadline} />
-        </div>
-        <div class="field">
-          <label class="wn-label" for="goalColor">Màu giấy note</label>
-          <select id="goalColor" class="wn-select" bind:value={formColor}>
-            {#each colors as c}
-              <option value={c.key}>{c.label}</option>
+          {#if goal.description}
+            <p class="goal-desc">{goal.description}</p>
+          {/if}
+
+          <div class="progress-wrap">
+            <div class="progress-head">
+              <span>Tiến độ</span>
+              <span class="font-mono" data-testid="goal-progress">
+                {prog.done}/{prog.total} bước ({prog.percent}%)
+              </span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width: {prog.percent}%"></div>
+            </div>
+          </div>
+
+          <div class="steps-list">
+            {#each goal.steps as step (step.id)}
+              <div class="step-row" class:done={step.done}>
+                <label class="step-label">
+                  <input
+                    type="checkbox"
+                    checked={step.done}
+                    onchange={() => toggleStep(goal, step.id)}
+                  />
+                  <span>{step.title}</span>
+                </label>
+                <button
+                  type="button"
+                  class="step-del"
+                  title="Xóa bước"
+                  onclick={() => removeStep(goal, step.id)}
+                >
+                  ×
+                </button>
+              </div>
             {/each}
-          </select>
-        </div>
-      </div>
+          </div>
 
+          <div class="add-step-row">
+            <input
+              type="text"
+              class="wn-input"
+              placeholder="Thêm bước mới..."
+              value={newStepInputs[goal.id] ?? ''}
+              oninput={(e) =>
+                (newStepInputs = { ...newStepInputs, [goal.id]: e.currentTarget.value })}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void addStep(goal);
+                }
+              }}
+            />
+            <button type="button" class="wn-btn wn-btn-sm" onclick={() => addStep(goal)}>
+              + Bước
+            </button>
+          </div>
+        </article>
+      {/each}
+    {/if}
+  </section>
+</div>
+
+<ModalDialog open={modalOpen} title="Tạo mục tiêu mới" onClose={closeModal}>
+  <form onsubmit={handleCreateGoal}>
+    <div class="field">
+      <label class="wn-label" for="goalTitle">Tên mục tiêu</label>
+      <input
+        id="goalTitle"
+        type="text"
+        class="wn-input"
+        placeholder="Ví dụ: Hoàn thành WhatNote v1"
+        bind:value={formTitle}
+        required
+      />
+    </div>
+
+    <div class="field-row">
       <div class="field">
-        <label class="wn-label" for="goalDesc">Mô tả ngắn</label>
-        <input
-          id="goalDesc"
-          type="text"
-          class="wn-input"
-          placeholder="Lý do hoặc tiêu chí hoàn thành..."
-          bind:value={formDescription}
-        />
+        <label class="wn-label" for="goalDeadline">Hạn hoàn thành</label>
+        <input id="goalDeadline" type="date" class="wn-input" bind:value={formDeadline} />
       </div>
-
       <div class="field">
-        <label class="wn-label" for="goalSteps">Các bước thực hiện (mỗi dòng 1 bước)</label>
-        <textarea
-          id="goalSteps"
-          rows="3"
-          class="wn-textarea"
-          placeholder="Bước 1: Dựng khung dự án&#10;Bước 2: Hoàn thiện Chi tiêu&#10;Bước 3: Đưa lên Cloudflare Pages"
-          bind:value={formStepsText}
-        ></textarea>
+        <label class="wn-label" for="goalColor">Màu giấy note</label>
+        <select id="goalColor" class="wn-select" bind:value={formColor}>
+          {#each colors as c}
+            <option value={c.key}>{c.label}</option>
+          {/each}
+        </select>
       </div>
+    </div>
 
-      {#if formError}
-        <div class="form-error">{formError}</div>
-      {/if}
+    <div class="field">
+      <label class="wn-label" for="goalDesc">Mô tả ngắn</label>
+      <input
+        id="goalDesc"
+        type="text"
+        class="wn-input"
+        placeholder="Lý do hoặc tiêu chí hoàn thành..."
+        bind:value={formDescription}
+      />
+    </div>
 
+    <div class="field">
+      <label class="wn-label" for="goalSteps">Các bước thực hiện (mỗi dòng 1 bước)</label>
+      <textarea
+        id="goalSteps"
+        rows="3"
+        class="wn-textarea"
+        placeholder="Bước 1: Dựng khung dự án&#10;Bước 2: Hoàn thiện Chi tiêu&#10;Bước 3: Đưa lên Cloudflare Pages"
+        bind:value={formStepsText}
+      ></textarea>
+    </div>
+
+    {#if formError}
+      <div class="form-error">{formError}</div>
+    {/if}
+
+    <div class="form-actions">
       <button type="submit" class="wn-btn wn-btn-primary" data-testid="btn-save-goal">
         + Tạo mục tiêu
       </button>
-    </form>
-
-    <section class="goals-grid" aria-label="Danh sách mục tiêu">
-      {#if goals.length === 0}
-        <div class="wn-card empty-box">
-          Chưa có mục tiêu nào. Hãy tạo một giấy note mục tiêu bên trái để bắt đầu!
-        </div>
-      {:else}
-        {#each goals as goal (goal.id)}
-          {@const prog = calcGoalProgress(goal)}
-          <article class="wn-sticky note-{goal.color} goal-card" data-testid="goal-card">
-            <div class="goal-head">
-              <div>
-                <h2>{goal.title}</h2>
-                {#if goal.deadline}
-                  <div class="goal-deadline font-mono">Hạn: {goal.deadline}</div>
-                {/if}
-              </div>
-              <button
-                type="button"
-                class="wn-btn wn-btn-sm wn-btn-danger"
-                onclick={() => handleDeleteGoal(goal)}
-              >
-                Xóa
-              </button>
-            </div>
-
-            {#if goal.description}
-              <p class="goal-desc">{goal.description}</p>
-            {/if}
-
-            <div class="progress-wrap">
-              <div class="progress-head">
-                <span>Tiến độ</span>
-                <span class="font-mono" data-testid="goal-progress">
-                  {prog.done}/{prog.total} bước ({prog.percent}%)
-                </span>
-              </div>
-              <div class="bar-track">
-                <div class="bar-fill" style="width: {prog.percent}%"></div>
-              </div>
-            </div>
-
-            <div class="steps-list">
-              {#each goal.steps as step (step.id)}
-                <div class="step-row" class:done={step.done}>
-                  <label class="step-label">
-                    <input
-                      type="checkbox"
-                      checked={step.done}
-                      onchange={() => toggleStep(goal, step.id)}
-                    />
-                    <span>{step.title}</span>
-                  </label>
-                  <button
-                    type="button"
-                    class="step-del"
-                    title="Xóa bước"
-                    onclick={() => removeStep(goal, step.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              {/each}
-            </div>
-
-            <div class="add-step-row">
-              <input
-                type="text"
-                class="wn-input"
-                placeholder="Thêm bước mới..."
-                value={newStepInputs[goal.id] ?? ''}
-                oninput={(e) =>
-                  (newStepInputs = { ...newStepInputs, [goal.id]: e.currentTarget.value })}
-                onkeydown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void addStep(goal);
-                  }
-                }}
-              />
-              <button type="button" class="wn-btn wn-btn-sm" onclick={() => addStep(goal)}>
-                + Bước
-              </button>
-            </div>
-          </article>
-        {/each}
-      {/if}
-    </section>
-  </div>
-</div>
+      <button type="button" class="wn-btn wn-btn-ghost" onclick={closeModal}>Hủy</button>
+    </div>
+  </form>
+</ModalDialog>
 
 <style>
   .section-bar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
     margin-bottom: 1.25rem;
   }
 
@@ -280,24 +309,6 @@
     margin: 0.2rem 0 0;
     color: var(--ink-secondary);
     font-size: 0.92rem;
-  }
-
-  .goals-layout {
-    display: grid;
-    grid-template-columns: minmax(290px, 360px) 1fr;
-    gap: 1.25rem;
-    align-items: start;
-  }
-
-  @media (max-width: 860px) {
-    .goals-layout {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .form-card h2 {
-    font-size: 1.4rem;
-    margin-bottom: 0.85rem;
   }
 
   .field {
@@ -320,10 +331,17 @@
     margin-bottom: 0.75rem;
   }
 
+  .form-actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
+  }
+
   .goals-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 1.15rem;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.25rem;
   }
 
   .empty-box {
