@@ -13,10 +13,13 @@
     toggleTaskCompleted,
     updateTask
   } from '../lib/db';
+  import { buildGoogleCalendarEventUrl } from '../lib/gcal';
+  import GoogleCalendarEmbed from './GoogleCalendarEmbed.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
   const today = getTodayIso();
+  let subView = $state<'tasks' | 'gcal'>('tasks');
   let tasks = $state<Task[]>([]);
   let selectedDate = $state<string>(today);
   let dateMode = $state<'day' | 'all'>('day');
@@ -157,38 +160,68 @@
     </div>
 
     <div class="date-controls">
-      <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, -1))}>
-        ←
-      </button>
-      <button
-        type="button"
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={dateMode === 'day' && selectedDate === today}
-        onclick={() => selectDay(today)}
-      >
-        Hôm nay
-      </button>
-      <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, 1))}>
-        →
-      </button>
-      <input
-        type="date"
-        class="wn-input date-input"
-        value={selectedDate}
-        onchange={(e) => selectDay(e.currentTarget.value)}
-        aria-label="Chọn ngày"
-      />
-      <button
-        type="button"
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={dateMode === 'all'}
-        onclick={() => (dateMode = 'all')}
-      >
-        Tất cả ngày
-      </button>
+      <div class="subview-switch" role="tablist" aria-label="Chế độ xem Lịch và Việc">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'tasks'}
+          class="wn-btn wn-btn-sm"
+          class:wn-btn-primary={subView === 'tasks'}
+          onclick={() => (subView = 'tasks')}
+          data-testid="tab-tasks-list"
+        >
+          Danh sách việc
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'gcal'}
+          class="wn-btn wn-btn-sm"
+          class:wn-btn-primary={subView === 'gcal'}
+          onclick={() => (subView = 'gcal')}
+          data-testid="tab-google-calendar"
+        >
+          📅 Google Calendar
+        </button>
+      </div>
+
+      {#if subView === 'tasks'}
+        <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, -1))}>
+          ←
+        </button>
+        <button
+          type="button"
+          class="wn-btn wn-btn-sm"
+          class:wn-btn-primary={dateMode === 'day' && selectedDate === today}
+          onclick={() => selectDay(today)}
+        >
+          Hôm nay
+        </button>
+        <button type="button" class="wn-btn wn-btn-sm" onclick={() => selectDay(shiftIsoDate(selectedDate, 1))}>
+          →
+        </button>
+        <input
+          type="date"
+          class="wn-input date-input"
+          value={selectedDate}
+          onchange={(e) => selectDay(e.currentTarget.value)}
+          aria-label="Chọn ngày"
+        />
+        <button
+          type="button"
+          class="wn-btn wn-btn-sm"
+          class:wn-btn-primary={dateMode === 'all'}
+          onclick={() => (dateMode = 'all')}
+        >
+          Tất cả ngày
+        </button>
+      {/if}
     </div>
   </div>
 
+  {#if subView === 'gcal'}
+    <GoogleCalendarEmbed {onNotify} />
+  {:else}
   <div class="tasks-layout">
     <form class="wn-card form-card" onsubmit={handleSubmit}>
       <h2>{editingId ? 'Sửa công việc' : 'Thêm việc mới'}</h2>
@@ -304,6 +337,16 @@
               </label>
 
               <div class="task-actions">
+                <a
+                  href={buildGoogleCalendarEventUrl(task)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="wn-btn wn-btn-sm wn-btn-ghost"
+                  title="Thêm việc này vào Google Calendar"
+                  data-testid="btn-push-gcal"
+                >
+                  📅 GCal
+                </a>
                 <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={() => startEdit(task)}>Sửa</button>
                 <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDelete(task)}>Xóa</button>
               </div>
@@ -313,6 +356,7 @@
       {/if}
     </section>
   </div>
+  {/if}
 </div>
 
 <style>
@@ -340,6 +384,12 @@
     align-items: center;
     gap: 0.4rem;
     flex-wrap: wrap;
+  }
+
+  .subview-switch {
+    display: inline-flex;
+    gap: 0.35rem;
+    margin-right: 0.35rem;
   }
 
   .date-input {
