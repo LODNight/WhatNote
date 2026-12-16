@@ -50,9 +50,9 @@
 
   type DetailSelection =
     | null
-    | { type: 'day'; dateIso: string }
-    | { type: 'event'; dateIso: string; eventId: string }
-    | { type: 'task'; dateIso: string; taskId: string };
+    | { type: 'day'; dateIso: string; x: number; y: number }
+    | { type: 'event'; dateIso: string; eventId: string; x: number; y: number }
+    | { type: 'task'; dateIso: string; taskId: string; x: number; y: number };
 
   const today = getTodayIso();
   const [initY, initM] = today.split('-').map(Number);
@@ -266,21 +266,61 @@
     selectedDate = today;
   }
 
-  function openDayDetail(dateIso: string) {
+  function formatVietnameseDate(dateIso: string): string {
+    const [y, m, d] = dateIso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    const days = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+    return `${days[dt.getDay()]}, ${d} tháng ${m}, ${y}`;
+  }
+
+  function computePopoverCoords(el: HTMLElement): { x: number; y: number } {
+    if (typeof window === 'undefined') return { x: 24, y: 96 };
+    const rect = el.getBoundingClientRect();
+    const popW = 360;
+    const popH = 290;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let x: number;
+    if (rect.left >= popW + 20) {
+      x = rect.left - popW - 12;
+    } else if (vw - rect.right >= popW + 20) {
+      x = rect.right + 12;
+    } else {
+      x = Math.max(12, Math.min(vw - popW - 12, rect.left));
+    }
+
+    const y = Math.max(76, Math.min(vh - popH - 16, rect.top - 12));
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+
+  $effect(() => {
+    if (!detail || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') detail = null;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  function openDayDetail(dateIso: string, e: MouseEvent) {
     selectedDate = dateIso;
-    detail = { type: 'day', dateIso };
+    const pos = computePopoverCoords(e.currentTarget as HTMLElement);
+    detail = { type: 'day', dateIso, ...pos };
   }
 
   function openEventDetail(dateIso: string, eventId: string, e: MouseEvent) {
     e.stopPropagation();
     selectedDate = dateIso;
-    detail = { type: 'event', dateIso, eventId };
+    const pos = computePopoverCoords(e.currentTarget as HTMLElement);
+    detail = { type: 'event', dateIso, eventId, ...pos };
   }
 
   function openTaskDetail(dateIso: string, taskId: string, e: MouseEvent) {
     e.stopPropagation();
     selectedDate = dateIso;
-    detail = { type: 'task', dateIso, taskId };
+    const pos = computePopoverCoords(e.currentTarget as HTMLElement);
+    detail = { type: 'task', dateIso, taskId, ...pos };
   }
 
   function closeDetail() {
@@ -617,215 +657,291 @@
     <div class="sync-error-banner">{syncError}</div>
   {/if}
 
-  <!-- Full-Width Calendar Table by default; Detail Panel slides in beside ONLY when clicked -->
-  <div class="calendar-stage" class:with-detail={detail !== null}>
-    <section class="wn-card month-card" aria-label="Lịch tháng {monthLabel}">
-      <div class="weekday-row">
-        {#each WEEKDAY_LABELS as dayName}
-          <div class="weekday-cell">{dayName}</div>
-        {/each}
-      </div>
+  <!-- Always 100% Full-Width Calendar Table (never shrinks!) -->
+  <section class="wn-card month-card" aria-label="Lịch tháng {monthLabel}">
+    <div class="weekday-row">
+      {#each WEEKDAY_LABELS as dayName}
+        <div class="weekday-cell">{dayName}</div>
+      {/each}
+    </div>
 
-      <div class="days-grid" data-testid="native-calendar-grid">
-        {#each monthGrid as cell (cell.dateIso)}
-          {@const dayEvs = eventsByDate.get(cell.dateIso) ?? []}
-          {@const dayTasks = tasksByDate.get(cell.dateIso) ?? []}
-          {@const totalItems = dayEvs.length + dayTasks.length}
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
-            class="day-cell"
-            class:other-month={!cell.inCurrentMonth}
-            class:is-today={cell.isToday}
-            class:is-selected={detail?.dateIso === cell.dateIso}
-            onclick={() => openDayDetail(cell.dateIso)}
-            data-date={cell.dateIso}
-          >
-            <div class="day-num-row">
-              <span class="day-num">{cell.dayNumber}</span>
+    <div class="days-grid" data-testid="native-calendar-grid">
+      {#each monthGrid as cell (cell.dateIso)}
+        {@const dayEvs = eventsByDate.get(cell.dateIso) ?? []}
+        {@const dayTasks = tasksByDate.get(cell.dateIso) ?? []}
+        {@const totalItems = dayEvs.length + dayTasks.length}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="day-cell"
+          class:other-month={!cell.inCurrentMonth}
+          class:is-today={cell.isToday}
+          class:is-selected={detail?.dateIso === cell.dateIso}
+          onclick={(e) => openDayDetail(cell.dateIso, e)}
+          data-date={cell.dateIso}
+        >
+          <div class="day-num-row">
+            <span class="day-num">{cell.dayNumber}</span>
+            <button
+              type="button"
+              class="cell-quick-add"
+              title="Thêm vào ngày {cell.dateIso}"
+              onclick={(e) => {
+                e.stopPropagation();
+                openCreateModal('task', cell.dateIso);
+              }}
+            >
+              +
+            </button>
+          </div>
+
+          <!-- Desktop: Crisp rounded event & task bars -->
+          <div class="cell-items">
+            {#each dayEvs.slice(0, 4) as ev (ev.id)}
               <button
                 type="button"
-                class="cell-quick-add"
-                title="Thêm vào ngày {cell.dateIso}"
-                onclick={(e) => {
-                  e.stopPropagation();
-                  openCreateModal('task', cell.dateIso);
-                }}
+                class="cell-item item-gcal-chip"
+                class:active-chip={detail?.type === 'event' && detail.eventId === ev.id}
+                onclick={(e) => openEventDetail(cell.dateIso, ev.id, e)}
+                data-testid="calendar-event-chip"
               >
-                +
+                {#if ev.start?.dateTime}
+                  <span class="chip-time font-mono">{formatEventTimeRange(ev).split(' ')[0]}</span>
+                {/if}
+                <span class="chip-title">{ev.summary || '(Không tiêu đề)'}</span>
               </button>
-            </div>
-
-            <!-- Desktop: Spacious clickable item chips showing full readable titles -->
-            <div class="cell-items">
-              {#each dayEvs.slice(0, 4) as ev (ev.id)}
-                <button
-                  type="button"
-                  class="cell-item item-gcal-chip"
-                  class:active-chip={detail?.type === 'event' && detail.eventId === ev.id}
-                  onclick={(e) => openEventDetail(cell.dateIso, ev.id, e)}
-                  data-testid="calendar-event-chip"
-                >
-                  {#if ev.start?.dateTime}
-                    <span class="chip-time font-mono">{formatEventTimeRange(ev).split(' ')[0]}</span>
-                  {/if}
-                  <span class="chip-title">{ev.summary || '(Không tiêu đề)'}</span>
-                </button>
-              {/each}
-              {#each dayTasks.slice(0, Math.max(0, 4 - Math.min(3, dayEvs.length))) as t (t.id)}
-                <button
-                  type="button"
-                  class="cell-item item-task-chip"
-                  class:done={t.completed}
-                  class:active-chip={detail?.type === 'task' && detail.taskId === t.id}
-                  onclick={(e) => openTaskDetail(cell.dateIso, t.id, e)}
-                  data-testid="calendar-task-chip"
-                >
-                  <span class="chip-title">{t.title}</span>
-                </button>
-              {/each}
-              {#if totalItems > 4}
-                <span class="cell-more">+{totalItems - 4} mục khác</span>
-              {/if}
-            </div>
-
-            <!-- Mobile: Compact colored dots (zero overflow) -->
-            {#if totalItems > 0}
-              <div class="cell-dots" aria-hidden="true">
-                {#if dayEvs.length > 0}<span class="dot dot-gcal"></span>{/if}
-                {#if dayTasks.some((t) => !t.completed)}<span class="dot dot-task"></span>{/if}
-                {#if dayTasks.some((t) => t.completed)}<span class="dot dot-done"></span>{/if}
-              </div>
+            {/each}
+            {#each dayTasks.slice(0, Math.max(0, 4 - Math.min(3, dayEvs.length))) as t (t.id)}
+              <button
+                type="button"
+                class="cell-item item-task-chip"
+                class:done={t.completed}
+                class:active-chip={detail?.type === 'task' && detail.taskId === t.id}
+                onclick={(e) => openTaskDetail(cell.dateIso, t.id, e)}
+                data-testid="calendar-task-chip"
+              >
+                <span class="chip-title">{t.title}</span>
+              </button>
+            {/each}
+            {#if totalItems > 4}
+              <span class="cell-more">+{totalItems - 4} mục khác</span>
             {/if}
           </div>
-        {/each}
-      </div>
 
-      <div class="calendar-legend">
-        <span><i class="legend-dot dot-gcal"></i> Sự kiện Google Calendar</span>
-        <span><i class="legend-dot dot-task"></i> Việc WhatNote</span>
-        <span><i class="legend-dot dot-done"></i> Đã xong</span>
-        <span class="legend-tip">Bấm vào mục hoặc ô ngày bất kỳ để xem chi tiết</span>
-      </div>
-    </section>
+          <!-- Mobile: Compact colored dots (zero overflow) -->
+          {#if totalItems > 0}
+            <div class="cell-dots" aria-hidden="true">
+              {#if dayEvs.length > 0}<span class="dot dot-gcal"></span>{/if}
+              {#if dayTasks.some((t) => !t.completed)}<span class="dot dot-task"></span>{/if}
+              {#if dayTasks.some((t) => t.completed)}<span class="dot dot-done"></span>{/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
 
-    <!-- On-demand Detail Side Panel (ONLY rendered when user clicks an item or day) -->
-    {#if detail}
-      <aside class="wn-card detail-panel" data-testid="calendar-detail-panel" aria-label="Chi tiết">
-        <div class="panel-head">
-          <div>
-            <h2>
-              {#if detail.type === 'event'}
-                Chi tiết sự kiện
-              {:else if detail.type === 'task'}
-                Chi tiết công việc
-              {:else}
-                Ngày {detail.dateIso}
-              {/if}
-            </h2>
-            <div class="panel-sub font-mono">{detail.dateIso}</div>
-          </div>
+    <div class="calendar-legend">
+      <span><i class="legend-dot dot-gcal"></i> Sự kiện Google Calendar</span>
+      <span><i class="legend-dot dot-task"></i> Việc WhatNote</span>
+      <span><i class="legend-dot dot-done"></i> Đã xong</span>
+      <span class="legend-tip">Bấm vào sự kiện hoặc ô ngày để mở thẻ chi tiết nổi</span>
+    </div>
+  </section>
 
+  <!-- Floating Anchored Popover Card (Google Calendar style!) -->
+  {#if detail}
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="popover-backdrop" onclick={closeDetail}></div>
+    <aside
+      class="gcal-popover"
+      style="--pop-x: {detail.x}px; --pop-y: {detail.y}px;"
+      data-testid="calendar-detail-panel"
+      role="dialog"
+      aria-label="Chi tiết"
+    >
+      <!-- Top Action Bar -->
+      <div class="pop-header {detail.type === 'event' ? 'pop-banner-gcal' : detail.type === 'task' ? 'pop-banner-task' : 'pop-banner-day'}">
+        <div class="pop-header-actions">
+          {#if detail.type === 'event' && activeEventDetail}
+            {#if tokenState}
+              <button
+                type="button"
+                class="pop-icon-btn"
+                title="Sửa sự kiện"
+                onclick={() => {
+                  const ev = activeEventDetail;
+                  closeDetail();
+                  if (ev) openEditEvent(ev);
+                }}
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                class="pop-icon-btn"
+                title="Xóa sự kiện"
+                onclick={() => activeEventDetail && handleDeleteEvent(activeEventDetail)}
+              >
+                🗑
+              </button>
+            {/if}
+            {#if activeEventDetail.htmlLink}
+              <a
+                href={activeEventDetail.htmlLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="pop-icon-btn"
+                title="Mở trên Google Calendar"
+              >
+                ↗
+              </a>
+            {/if}
+          {:else if detail.type === 'task' && activeTaskDetail}
+            <button
+              type="button"
+              class="pop-icon-btn"
+              title="Sửa công việc"
+              onclick={() => {
+                const t = activeTaskDetail;
+                closeDetail();
+                if (t) openEditTask(t);
+              }}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              class="pop-icon-btn"
+              title="Xóa công việc"
+              onclick={() => activeTaskDetail && handleDeleteTask(activeTaskDetail)}
+            >
+              🗑
+            </button>
+          {/if}
           <button
             type="button"
-            class="wn-btn wn-btn-sm wn-btn-ghost"
+            class="pop-icon-btn"
             onclick={closeDetail}
-            aria-label="Đóng bảng chi tiết"
+            aria-label="Đóng thẻ chi tiết"
             data-testid="btn-close-detail"
           >
             ✕
           </button>
         </div>
+      </div>
 
+      <div class="pop-body">
         {#if detail.type === 'event' && activeEventDetail}
-          <div class="focus-card item-gcal">
-            <div class="detail-badges">
-              <span class="wn-badge note-sky font-mono">{formatEventTimeRange(activeEventDetail)}</span>
-              <span class="wn-badge">Google Calendar</span>
-            </div>
-            <h3 class="focus-title">{activeEventDetail.summary || '(Không tiêu đề)'}</h3>
-            {#if activeEventDetail.location}
-              <div class="detail-meta">📍 {activeEventDetail.location}</div>
-            {/if}
-            {#if activeEventDetail.description}
-              <p class="focus-desc">{activeEventDetail.description}</p>
-            {/if}
-
-            <div class="focus-actions">
-              {#if activeEventDetail.htmlLink}
-                <a
-                  href={activeEventDetail.htmlLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="wn-btn wn-btn-sm"
-                >
-                  Mở Google ↗
-                </a>
-              {/if}
-              {#if tokenState}
-                <button type="button" class="wn-btn wn-btn-sm" onclick={() => openEditEvent(activeEventDetail)}>
-                  Sửa
-                </button>
-                <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDeleteEvent(activeEventDetail)}>
-                  Xóa
-                </button>
-              {/if}
+          <div class="pop-title-row">
+            <span class="pop-swatch swatch-gcal"></span>
+            <div>
+              <h3 class="pop-title">{activeEventDetail.summary || '(Không tiêu đề)'}</h3>
+              <div class="pop-subtitle">
+                {formatVietnameseDate(detail.dateIso)} · {formatEventTimeRange(activeEventDetail)}
+              </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            class="wn-btn wn-btn-sm wn-btn-ghost"
-            onclick={() => detail && (detail = { type: 'day', dateIso: detail.dateIso })}
-          >
-            Xem tất cả mục trong ngày {detail.dateIso} →
-          </button>
+          {#if activeEventDetail.description}
+            <div class="pop-info-row">
+              <span class="pop-info-icon" aria-hidden="true">≡</span>
+              <div class="pop-info-text">{activeEventDetail.description}</div>
+            </div>
+          {/if}
+
+          {#if activeEventDetail.location}
+            <div class="pop-info-row">
+              <span class="pop-info-icon" aria-hidden="true">📍</span>
+              <div class="pop-info-text">{activeEventDetail.location}</div>
+            </div>
+          {/if}
+
+          <div class="pop-info-row">
+            <span class="pop-info-icon" aria-hidden="true">📅</span>
+            <div class="pop-info-text">
+              {calendars.find((c) => c.id === selectedCalendarId)?.summary || 'Google Calendar'}
+            </div>
+          </div>
+
+          <div class="pop-footer-link">
+            <button
+              type="button"
+              class="wn-btn wn-btn-sm wn-btn-ghost"
+              onclick={() => detail && (detail = { ...detail, type: 'day' })}
+            >
+              Xem tất cả mục trong ngày →
+            </button>
+          </div>
         {:else if detail.type === 'task' && activeTaskDetail}
-          <div class="focus-card" class:done={activeTaskDetail.completed}>
-            <label class="task-check">
-              <input
-                type="checkbox"
-                checked={activeTaskDetail.completed}
-                onchange={() => handleToggleTask(activeTaskDetail)}
-              />
-              <span class="focus-title">{activeTaskDetail.title}</span>
-            </label>
-
-            <div class="detail-badges">
-              <span class="wn-badge note-mint">Ưu tiên: {priorityLabels[activeTaskDetail.priority]}</span>
-              {#if activeTaskDetail.recurrence !== 'none'}
-                <span class="wn-badge note-yellow">↻ {recurrenceLabels[activeTaskDetail.recurrence]}</span>
-              {/if}
-            </div>
-
-            {#if activeTaskDetail.note}
-              <p class="focus-desc">{activeTaskDetail.note}</p>
-            {/if}
-
-            <div class="focus-actions">
-              <button type="button" class="wn-btn wn-btn-sm" onclick={() => openEditTask(activeTaskDetail)}>
-                Sửa
-              </button>
-              <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDeleteTask(activeTaskDetail)}>
-                Xóa
-              </button>
+          <div class="pop-title-row">
+            <input
+              type="checkbox"
+              class="pop-task-check"
+              checked={activeTaskDetail.completed}
+              onchange={() => activeTaskDetail && handleToggleTask(activeTaskDetail)}
+              aria-label="Hoàn thành công việc"
+            />
+            <div>
+              <h3 class="pop-title" class:done-text={activeTaskDetail.completed}>
+                {activeTaskDetail.title}
+              </h3>
+              <div class="pop-subtitle">{formatVietnameseDate(detail.dateIso)}</div>
             </div>
           </div>
 
-          <button
-            type="button"
-            class="wn-btn wn-btn-sm wn-btn-ghost"
-            onclick={() => detail && (detail = { type: 'day', dateIso: detail.dateIso })}
-          >
-            Xem tất cả mục trong ngày {detail.dateIso} →
-          </button>
+          {#if activeTaskDetail.note}
+            <div class="pop-info-row">
+              <span class="pop-info-icon" aria-hidden="true">≡</span>
+              <div class="pop-info-text">{activeTaskDetail.note}</div>
+            </div>
+          {/if}
+
+          <div class="pop-info-row">
+            <span class="pop-info-icon" aria-hidden="true">⚑</span>
+            <div class="pop-info-text">
+              Ưu tiên: {priorityLabels[activeTaskDetail.priority]}
+              {#if activeTaskDetail.recurrence !== 'none'}
+                · Lặp: {recurrenceLabels[activeTaskDetail.recurrence]}
+              {/if}
+            </div>
+          </div>
+
+          <div class="pop-info-row">
+            <span class="pop-info-icon" aria-hidden="true">✓</span>
+            <div class="pop-info-text">Việc cá nhân WhatNote</div>
+          </div>
+
+          <div class="pop-footer-link">
+            <button
+              type="button"
+              class="wn-btn wn-btn-sm wn-btn-ghost"
+              onclick={() => detail && (detail = { ...detail, type: 'day' })}
+            >
+              Xem tất cả mục trong ngày →
+            </button>
+          </div>
         {:else}
-          <!-- Day overview -->
+          <!-- Day overview popover -->
+          <div class="pop-title-row">
+            <span class="pop-swatch swatch-day"></span>
+            <div>
+              <h3 class="pop-title">{formatVietnameseDate(detail.dateIso)}</h3>
+              <div class="pop-subtitle">
+                {detailDayEvents.length} sự kiện Google · {detailDayTasks.length} việc WhatNote
+              </div>
+            </div>
+          </div>
+
           <div class="day-quick-bar">
             <button
               type="button"
               class="wn-btn wn-btn-primary wn-btn-sm"
-              onclick={() => detail && openCreateModal('task', detail.dateIso)}
+              onclick={() => {
+                const d = detail?.dateIso ?? selectedDate;
+                closeDetail();
+                openCreateModal('task', d);
+              }}
             >
               + Thêm việc
             </button>
@@ -833,70 +949,52 @@
               <button
                 type="button"
                 class="wn-btn wn-btn-sm"
-                onclick={() => detail && openCreateModal('event', detail.dateIso)}
+                onclick={() => {
+                  const d = detail?.dateIso ?? selectedDate;
+                  closeDetail();
+                  openCreateModal('event', d);
+                }}
               >
                 + Sự kiện Google
               </button>
             {/if}
           </div>
 
-          <div class="panel-section">
-            <h3>Sự kiện Google ({detailDayEvents.length})</h3>
-            {#if detailDayEvents.length === 0}
-              <div class="mini-empty">Chưa có sự kiện nào trong ngày này.</div>
-            {:else}
-              <div class="item-stack">
-                {#each detailDayEvents as ev (ev.id)}
-                  <article class="detail-item item-gcal">
-                    <div class="detail-main">
-                      <span class="wn-badge note-sky font-mono">{formatEventTimeRange(ev)}</span>
-                      <div class="detail-title">{ev.summary || '(Không tiêu đề)'}</div>
-                      {#if ev.location}<div class="detail-meta">📍 {ev.location}</div>{/if}
-                    </div>
-                    {#if tokenState}
-                      <div class="detail-actions">
-                        <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={() => openEditEvent(ev)}>Sửa</button>
-                        <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDeleteEvent(ev)}>Xóa</button>
-                      </div>
-                    {/if}
-                  </article>
-                {/each}
-              </div>
-            {/if}
-          </div>
-
-          <div class="panel-section">
-            <h3>Việc WhatNote ({detailDayTasks.length})</h3>
-            {#if detailDayTasks.length === 0}
-              <div class="mini-empty">Chưa có việc nào trong ngày này.</div>
-            {:else}
-              <div class="item-stack">
-                {#each detailDayTasks as task (task.id)}
-                  <article class="detail-item" class:done={task.completed} data-testid="task-row">
-                    <label class="task-check">
-                      <input
-                        type="checkbox"
-                        checked={task.completed}
-                        onchange={() => handleToggleTask(task)}
-                      />
-                      <span class="detail-main">
-                        <span class="detail-title">{task.title}</span>
-                        {#if task.note}<span class="detail-meta">{task.note}</span>{/if}
-                      </span>
-                    </label>
-                    <div class="detail-actions">
-                      <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={() => openEditTask(task)}>Sửa</button>
-                      <button type="button" class="wn-btn wn-btn-sm wn-btn-danger" onclick={() => handleDeleteTask(task)}>Xóa</button>
-                    </div>
-                  </article>
-                {/each}
-              </div>
-            {/if}
-          </div>
+          {#if detailDayEvents.length === 0 && detailDayTasks.length === 0}
+            <div class="mini-empty">Chưa có lịch hay việc nào trong ngày này.</div>
+          {:else}
+            <div class="item-stack">
+              {#each detailDayEvents as ev (ev.id)}
+                <button
+                  type="button"
+                  class="pop-list-item item-gcal"
+                  onclick={() =>
+                    detail &&
+                    (detail = { type: 'event', dateIso: detail.dateIso, eventId: ev.id, x: detail.x, y: detail.y })}
+                >
+                  <span class="wn-badge note-sky font-mono">{formatEventTimeRange(ev)}</span>
+                  <span class="pop-list-title">{ev.summary || '(Không tiêu đề)'}</span>
+                </button>
+              {/each}
+              {#each detailDayTasks as task (task.id)}
+                <button
+                  type="button"
+                  class="pop-list-item"
+                  class:done={task.completed}
+                  onclick={() =>
+                    detail &&
+                    (detail = { type: 'task', dateIso: detail.dateIso, taskId: task.id, x: detail.x, y: detail.y })}
+                >
+                  <span class="wn-badge note-mint">{task.completed ? '✓' : '○'}</span>
+                  <span class="pop-list-title">{task.title}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
         {/if}
-      </aside>
-    {/if}
-  </div>
+      </div>
+    </aside>
+  {/if}
 </div>
 
 <!-- Unified Create / Edit Modal Dialog -->
@@ -1167,22 +1265,229 @@
     font-size: 0.88rem;
   }
 
-  /* Full-width calendar table by default; split only when detail panel is open */
-  .calendar-stage {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 1.25rem;
-    align-items: start;
+  /* Floating Google Calendar-style Popover Card */
+  .popover-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    background: transparent;
   }
 
-  .calendar-stage.with-detail {
-    grid-template-columns: minmax(0, 1fr) 360px;
+  .gcal-popover {
+    position: fixed;
+    left: var(--pop-x);
+    top: var(--pop-y);
+    width: 360px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 96px);
+    z-index: 70;
+    background: var(--paper-card);
+    border: 1.5px solid var(--ink);
+    border-radius: 18px;
+    box-shadow: 0 14px 36px rgba(24, 24, 27, 0.2), 3px 3px 0px #18181B;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
 
-  @media (max-width: 960px) {
-    .calendar-stage.with-detail {
-      grid-template-columns: 1fr;
-    }
+  .pop-header {
+    padding: 0.7rem 0.85rem;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  .pop-banner-gcal {
+    background: linear-gradient(135deg, #065F46 0%, #047857 55%, #0D9488 100%);
+  }
+
+  .pop-banner-task {
+    background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%);
+  }
+
+  .pop-banner-day {
+    background: var(--note-yellow);
+  }
+
+  .pop-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .pop-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(24, 24, 27, 0.32);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.92rem;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .pop-banner-day .pop-icon-btn {
+    background: rgba(255, 255, 255, 0.85);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .pop-icon-btn:hover {
+    background: rgba(24, 24, 27, 0.62);
+  }
+
+  .pop-banner-day .pop-icon-btn:hover {
+    background: #FFFFFF;
+  }
+
+  .pop-body {
+    padding: 1.05rem 1.15rem 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    overflow-y: auto;
+  }
+
+  .pop-title-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .pop-swatch {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    margin-top: 0.3rem;
+    flex-shrink: 0;
+    border: 1px solid var(--ink);
+  }
+
+  .swatch-gcal { background: #10B981; }
+  .swatch-day { background: var(--note-yellow); }
+
+  .pop-task-check {
+    width: 18px;
+    height: 18px;
+    margin-top: 0.25rem;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+
+  .pop-title {
+    font-family: var(--font-body);
+    font-size: 1.12rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0;
+    color: var(--ink);
+    word-break: break-word;
+  }
+
+  .pop-title.done-text {
+    text-decoration: line-through;
+    color: var(--ink-faint);
+  }
+
+  .pop-subtitle {
+    font-size: 0.84rem;
+    color: var(--ink-secondary);
+    margin-top: 0.2rem;
+  }
+
+  .pop-info-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    font-size: 0.88rem;
+    color: var(--ink);
+  }
+
+  .pop-info-icon {
+    width: 18px;
+    text-align: center;
+    color: var(--ink-secondary);
+    flex-shrink: 0;
+    font-size: 0.95rem;
+  }
+
+  .pop-info-text {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.45;
+  }
+
+  .pop-footer-link {
+    border-top: 1px dashed var(--line-dashed);
+    padding-top: 0.5rem;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .pop-list-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.55rem 0.7rem;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius-sketch-sm);
+    background: var(--paper);
+    cursor: pointer;
+  }
+
+  .pop-list-item:hover {
+    border-color: var(--ink);
+  }
+
+  .pop-list-item.item-gcal {
+    background: #F0F9FF;
+    border-color: #7DD3FC;
+  }
+
+  .pop-list-item.done .pop-list-title {
+    text-decoration: line-through;
+    color: var(--ink-faint);
+  }
+
+  .pop-list-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .day-quick-bar {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .mini-empty {
+    font-size: 0.84rem;
+    color: var(--ink-secondary);
+    padding: 0.75rem;
+    text-align: center;
+    border: 1.5px dashed var(--line-dashed);
+    border-radius: var(--radius-sketch-sm);
+  }
+
+  .item-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
   }
 
   .month-card {
@@ -1629,12 +1934,19 @@
   }
 
   @media (max-width: 640px) {
-    .month-card, .detail-panel {
+    .month-card {
       padding: 0.75rem;
     }
 
-    .detail-panel {
-      position: static;
+    .popover-backdrop {
+      background: rgba(24, 24, 27, 0.35);
+    }
+
+    .gcal-popover {
+      left: 50% !important;
+      top: 50% !important;
+      transform: translate(-50%, -50%);
+      width: calc(100vw - 28px);
     }
 
     .days-grid, .weekday-row {
@@ -1661,17 +1973,6 @@
       display: flex;
       gap: 3px;
       justify-content: center;
-    }
-
-    .detail-item {
-      flex-direction: column;
-    }
-
-    .detail-actions {
-      width: 100%;
-      justify-content: flex-end;
-      border-top: 1px dashed var(--line);
-      padding-top: 0.4rem;
     }
 
     .field-row {
