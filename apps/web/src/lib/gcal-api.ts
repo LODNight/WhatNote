@@ -35,6 +35,11 @@ export interface GcalEventItem {
   status?: string;
   start?: GcalEventDateTime;
   end?: GcalEventDateTime;
+  // Client-side metadata attached when merging multiple calendars
+  _calendarId?: string;
+  _calendarName?: string;
+  _calendarColor?: string;
+  _accessRole?: string;
 }
 
 export interface GcalEventDraft {
@@ -341,6 +346,45 @@ export async function listEvents(
     { signal }
   );
   return (res.items ?? []).filter((e) => e.status !== 'cancelled');
+}
+
+export async function listAllCalendarsEvents(
+  token: string,
+  calendars: GcalCalendarItem[],
+  timeMinIso: string,
+  timeMaxIso: string,
+  signal?: AbortSignal
+): Promise<GcalEventItem[]> {
+  const targets =
+    calendars.length > 0
+      ? calendars
+      : [{ id: 'primary', summary: 'Lịch chính', primary: true, backgroundColor: '#0B8043', accessRole: 'owner' }];
+
+  const settled = await Promise.allSettled(
+    targets.map(async (cal) => {
+      const items = await listEvents(token, cal.id, timeMinIso, timeMaxIso, signal);
+      return items.map((ev) => ({
+        ...ev,
+        _calendarId: cal.id,
+        _calendarName: cal.summary,
+        _calendarColor: cal.backgroundColor || '#0B8043',
+        _accessRole: cal.accessRole || 'reader'
+      }));
+    })
+  );
+
+  const merged: GcalEventItem[] = [];
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      merged.push(...res.value);
+    }
+  }
+
+  return merged.sort((a, b) => {
+    const ka = a.start?.dateTime || a.start?.date || '';
+    const kb = b.start?.dateTime || b.start?.date || '';
+    return ka.localeCompare(kb);
+  });
 }
 
 export async function createEvent(

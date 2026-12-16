@@ -57,7 +57,7 @@
     goals = g;
     transactions = tx;
 
-    const cachedEntry = getCachedMonthEntry('primary', currentMonth);
+    const cachedEntry = getCachedMonthEntry('__all__', currentMonth);
     const token = getStoredToken();
     gcalConnected = Boolean(token);
 
@@ -69,7 +69,7 @@
         const [y, m] = today.split('-').map(Number);
         const { minIso, maxIso } = getMonthFetchBounds(y, m - 1);
         const monthEvents = await listEvents(token.accessToken, 'primary', minIso, maxIso);
-        saveCachedMonthEvents('primary', currentMonth, monthEvents);
+        saveCachedMonthEvents('__all__', currentMonth, monthEvents);
         gcalTodayEvents = monthEvents.filter((ev) => getEventDateKey(ev) === today);
       } catch {
         gcalTodayEvents = [];

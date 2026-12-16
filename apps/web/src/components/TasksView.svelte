@@ -21,6 +21,7 @@
     getEventDateKey,
     getSavedLoginHint,
     getStoredToken,
+    listAllCalendarsEvents,
     listCalendars,
     listEvents,
     requestGoogleCalendarAccess,
@@ -77,11 +78,18 @@
   let syncing = $state(false);
   let syncError = $state('');
 
+  const ALL_CALENDARS_ID = '__all__';
+  const ONLY_TASKS_ID = '__tasks_only__';
+
   let calendars = $state<GcalCalendarItem[]>(getCachedCalendars());
-  let selectedCalendarId = $state('primary');
-  const initialCacheEntry = getCachedMonthEntry('primary', toMonthKey(initY, initM - 1));
+  // Default filter = show ALL (all Google Calendars + all WhatNote tasks)
+  let selectedFilter = $state<string>(ALL_CALENDARS_ID);
+  const initialCacheEntry = getCachedMonthEntry(ALL_CALENDARS_ID, toMonthKey(initY, initM - 1));
   let gcalEvents = $state<GcalEventItem[]>(initialCacheEntry?.events ?? []);
   let lastSyncedAt = $state<number | null>(initialCacheEntry?.syncedAt ?? null);
+
+  // Target calendar when creating a new Google event (defaults to primary writable calendar)
+  let createTargetCalendarId = $state<string>('primary');
 
   // Non-reactive abort handle
   let activeAbort: AbortController | null = null;
@@ -127,9 +135,25 @@
   const monthLabel = $derived(formatMonthLabel(viewYear, viewMonth0));
   const monthGrid = $derived(buildMonthGrid(viewYear, viewMonth0, today));
 
+  const writableCalendars = $derived(
+    calendars.filter((c) => c.accessRole === 'owner' || c.accessRole === 'writer' || c.primary)
+  );
+
+  const filteredGcalEvents = $derived.by(() => {
+    if (selectedFilter === ONLY_TASKS_ID) return [];
+    if (selectedFilter === ALL_CALENDARS_ID) return gcalEvents;
+    return gcalEvents.filter((ev) => (ev._calendarId || 'primary') === selectedFilter);
+  });
+
+  const filteredTasks = $derived.by(() => {
+    if (selectedFilter === ALL_CALENDARS_ID || selectedFilter === ONLY_TASKS_ID) return tasks;
+    // When user explicitly filters to a specific Google Calendar, hide local tasks
+    return [];
+  });
+
   const tasksByDate = $derived.by(() => {
     const map = new Map<string, Task[]>();
-    for (const t of tasks) {
+    for (const t of filteredTasks) {
       const arr = map.get(t.date);
       if (arr) arr.push(t);
       else map.set(t.date, [t]);
@@ -139,7 +163,7 @@
 
   const eventsByDate = $derived.by(() => {
     const map = new Map<string, GcalEventItem[]>();
-    for (const ev of gcalEvents) {
+    for (const ev of filteredGcalEvents) {
       const key = getEventDateKey(ev);
       if (!key) continue;
       const arr = map.get(key);
@@ -170,7 +194,6 @@
 
   async function syncGoogleMonth(
     activeToken: string,
-    calId: string,
     year: number,
     month0: number,
     forceCalendarList = false
@@ -185,19 +208,25 @@
 
     try {
       const { minIso, maxIso } = getMonthFetchBounds(year, month0);
-      const needCals = forceCalendarList || untrack(() => calendars.length === 0);
-      const [fetchedEvents, fetchedCals] = await Promise.all([
-        listEvents(activeToken, calId, minIso, maxIso, controller.signal),
-        needCals ? listCalendars(activeToken) : Promise.resolve(null)
-      ]);
+      let activeCals = untrack(() => calendars);
+      if (forceCalendarList || activeCals.length === 0) {
+        activeCals = await listCalendars(activeToken);
+        if (controller.signal.aborted) return;
+        calendars = activeCals;
+        saveCachedCalendars(activeCals);
+      }
+
+      const fetchedEvents = await listAllCalendarsEvents(
+        activeToken,
+        activeCals,
+        minIso,
+        maxIso,
+        controller.signal
+      );
 
       if (controller.signal.aborted) return;
-      if (fetchedCals) {
-        calendars = fetchedCals;
-        saveCachedCalendars(fetchedCals);
-      }
       gcalEvents = fetchedEvents;
-      const saved = saveCachedMonthEvents(calId, key, fetchedEvents);
+      const saved = saveCachedMonthEvents(ALL_CALENDARS_ID, key, fetchedEvents);
       lastSyncedAt = saved.syncedAt;
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -216,17 +245,16 @@
     void loadLocalTasks();
   });
 
-  // Cache-first, fetch-once per (calendarId, monthKey):
-  // If already cached locally -> 0 network calls! Only fetch automatically if never cached yet.
+  // Cache-first, fetch-once per month across ALL calendars:
+  // If already cached locally -> 0 network calls!
   $effect(() => {
-    const cal = selectedCalendarId;
     const y = viewYear;
     const m0 = viewMonth0;
     const token = tokenState?.accessToken;
     const key = toMonthKey(y, m0);
 
     untrack(() => {
-      const cached = getCachedMonthEntry(cal, key);
+      const cached = getCachedMonthEntry(ALL_CALENDARS_ID, key);
       if (cached) {
         gcalEvents = cached.events;
         lastSyncedAt = cached.syncedAt;
@@ -235,7 +263,7 @@
       gcalEvents = [];
       lastSyncedAt = null;
       if (token) {
-        void syncGoogleMonth(token, cal, y, m0, false);
+        void syncGoogleMonth(token, y, m0, false);
       }
     });
 
@@ -460,14 +488,23 @@
         });
 
         if (alsoSyncToGcal && tokenState?.accessToken) {
-          const createdEv = await createEvent(tokenState.accessToken, selectedCalendarId, {
+          const targetCal = calendars.find((c) => c.id === createTargetCalendarId) ?? calendars.find((c) => c.primary);
+          const calId = targetCal?.id || 'primary';
+          const createdEv = await createEvent(tokenState.accessToken, calId, {
             summary: taskTitle,
             date: taskDate,
             allDay: true,
             description: taskNote
           });
-          gcalEvents = [...gcalEvents, createdEv];
-          saveCachedMonthEvents(selectedCalendarId, monthKey, gcalEvents);
+          const enriched: GcalEventItem = {
+            ...createdEv,
+            _calendarId: calId,
+            _calendarName: targetCal?.summary || 'Lịch chính',
+            _calendarColor: targetCal?.backgroundColor || '#0B8043',
+            _accessRole: targetCal?.accessRole || 'owner'
+          };
+          gcalEvents = [...gcalEvents, enriched];
+          saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
           onNotify?.('Đã thêm việc và đồng bộ lên Google Calendar.');
         } else {
           onNotify?.('Đã thêm công việc mới.');
@@ -502,19 +539,39 @@
         description: evDescription
       };
       if (editingEventId) {
+        const existing = gcalEvents.find((e) => e.id === editingEventId);
+        const calId = existing?._calendarId || 'primary';
         const updated = await updateEvent(
           tokenState.accessToken,
-          selectedCalendarId,
+          calId,
           editingEventId,
           draft
         );
-        gcalEvents = gcalEvents.map((item) => (item.id === updated.id ? updated : item));
-        saveCachedMonthEvents(selectedCalendarId, monthKey, gcalEvents);
+        const enriched: GcalEventItem = {
+          ...updated,
+          _calendarId: calId,
+          _calendarName: existing?._calendarName,
+          _calendarColor: existing?._calendarColor,
+          _accessRole: existing?._accessRole
+        };
+        gcalEvents = gcalEvents.map((item) => (item.id === updated.id ? enriched : item));
+        saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
         onNotify?.('Đã cập nhật sự kiện trên Google Calendar.');
       } else {
-        const created = await createEvent(tokenState.accessToken, selectedCalendarId, draft);
-        gcalEvents = [...gcalEvents, created];
-        saveCachedMonthEvents(selectedCalendarId, monthKey, gcalEvents);
+        const targetCal =
+          calendars.find((c) => c.id === createTargetCalendarId) ??
+          calendars.find((c) => c.primary);
+        const calId = targetCal?.id || 'primary';
+        const created = await createEvent(tokenState.accessToken, calId, draft);
+        const enriched: GcalEventItem = {
+          ...created,
+          _calendarId: calId,
+          _calendarName: targetCal?.summary || 'Lịch chính',
+          _calendarColor: targetCal?.backgroundColor || '#0B8043',
+          _accessRole: targetCal?.accessRole || 'owner'
+        };
+        gcalEvents = [...gcalEvents, enriched];
+        saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
         onNotify?.('Đã tạo sự kiện & đồng bộ lên Google Calendar.');
       }
       selectedDate = evDate;
@@ -544,9 +601,10 @@
   async function handleDeleteEvent(ev: GcalEventItem) {
     if (!tokenState?.accessToken) return;
     try {
-      await deleteEvent(tokenState.accessToken, selectedCalendarId, ev.id);
+      const calId = ev._calendarId || 'primary';
+      await deleteEvent(tokenState.accessToken, calId, ev.id);
       gcalEvents = gcalEvents.filter((item) => item.id !== ev.id);
-      saveCachedMonthEvents(selectedCalendarId, monthKey, gcalEvents);
+      saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
       if (detail?.type === 'event' && detail.eventId === ev.id) detail = null;
       onNotify?.(`Đã xóa sự kiện "${ev.summary || '(Không tiêu đề)'}" trên Google Calendar.`);
     } catch (err) {
@@ -573,21 +631,23 @@
     </div>
 
     <div class="header-right">
+      <select
+        class="wn-select cal-picker"
+        bind:value={selectedFilter}
+        aria-label="Lọc nguồn lịch"
+        data-testid="calendar-filter-select"
+      >
+        <option value={ALL_CALENDARS_ID}>Hiển thị tất cả</option>
+        <option value={ONLY_TASKS_ID}>Chỉ việc WhatNote</option>
+        {#each calendars as cal}
+          <option value={cal.id}>
+            {cal.primary ? `★ ${cal.summary}` : cal.summary}
+          </option>
+        {/each}
+      </select>
+
       {#if tokenState}
         <div class="sync-bar">
-          {#if calendars.length > 1}
-            <select
-              class="wn-select cal-picker"
-              bind:value={selectedCalendarId}
-              aria-label="Chọn lịch Google"
-            >
-              {#each calendars as cal}
-                <option value={cal.id}>
-                  {cal.primary ? `★ ${cal.summary}` : cal.summary}
-                </option>
-              {/each}
-            </select>
-          {/if}
           <span class="wn-badge wn-badge-local" title="Chỉ gọi API 1 lần và lưu cache cục bộ; bấm ↻ khi muốn tải mới">
             {syncing
               ? '↻ Đang tải...'
@@ -599,7 +659,7 @@
             type="button"
             class="wn-btn wn-btn-sm"
             onclick={() =>
-              tokenState && syncGoogleMonth(tokenState.accessToken, selectedCalendarId, viewYear, viewMonth0, true)}
+              tokenState && syncGoogleMonth(tokenState.accessToken, viewYear, viewMonth0, true)}
             disabled={syncing}
             title="Đồng bộ thủ công từ Google Calendar"
           >
@@ -695,13 +755,14 @@
             </button>
           </div>
 
-          <!-- Desktop: Crisp rounded event & task bars -->
+          <!-- Desktop: Crisp colored event & task bars -->
           <div class="cell-items">
             {#each dayEvs.slice(0, 4) as ev (ev.id)}
               <button
                 type="button"
                 class="cell-item item-gcal-chip"
                 class:active-chip={detail?.type === 'event' && detail.eventId === ev.id}
+                style="--ev-color: {ev._calendarColor || '#0B8043'};"
                 onclick={(e) => openEventDetail(cell.dateIso, ev.id, e)}
                 data-testid="calendar-event-chip"
               >
@@ -714,7 +775,7 @@
             {#each dayTasks.slice(0, Math.max(0, 4 - Math.min(3, dayEvs.length))) as t (t.id)}
               <button
                 type="button"
-                class="cell-item item-task-chip"
+                class="cell-item item-task-chip prio-{t.priority}"
                 class:done={t.completed}
                 class:active-chip={detail?.type === 'task' && detail.taskId === t.id}
                 onclick={(e) => openTaskDetail(cell.dateIso, t.id, e)}
@@ -753,9 +814,9 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="popover-backdrop" onclick={closeDetail}></div>
-    <aside
+    <div
       class="gcal-popover"
-      style="--pop-x: {detail.x}px; --pop-y: {detail.y}px;"
+      style="--pop-x: {detail.x}px; --pop-y: {detail.y}px; --pop-ev-color: {activeEventDetail?._calendarColor || '#0B8043'};"
       data-testid="calendar-detail-panel"
       role="dialog"
       aria-label="Chi tiết"
@@ -764,7 +825,7 @@
       <div class="pop-header {detail.type === 'event' ? 'pop-banner-gcal' : detail.type === 'task' ? 'pop-banner-task' : 'pop-banner-day'}">
         <div class="pop-header-actions">
           {#if detail.type === 'event' && activeEventDetail}
-            {#if tokenState}
+            {#if tokenState && (activeEventDetail._accessRole === 'owner' || activeEventDetail._accessRole === 'writer' || !activeEventDetail._accessRole)}
               <button
                 type="button"
                 class="pop-icon-btn"
@@ -860,7 +921,7 @@
           <div class="pop-info-row">
             <span class="pop-info-icon" aria-hidden="true">📅</span>
             <div class="pop-info-text">
-              {calendars.find((c) => c.id === selectedCalendarId)?.summary || 'Google Calendar'}
+              {activeEventDetail._calendarName || 'Google Calendar'}
             </div>
           </div>
 
@@ -993,7 +1054,7 @@
           {/if}
         {/if}
       </div>
-    </aside>
+    </div>
   {/if}
 </div>
 
@@ -1120,6 +1181,17 @@
     </div>
   {:else}
     <form onsubmit={handleSaveEvent}>
+      {#if !editingEventId && writableCalendars.length > 1}
+        <div class="field">
+          <label class="wn-label" for="targetCalSelect">Lưu vào lịch Google</label>
+          <select id="targetCalSelect" class="wn-select" bind:value={createTargetCalendarId}>
+            {#each writableCalendars as cal}
+              <option value={cal.id}>{cal.primary ? `★ ${cal.summary}` : cal.summary}</option>
+            {/each}
+          </select>
+        </div>
+      {/if}
+
       <div class="field">
         <label class="wn-label" for="evSummary">Tên sự kiện</label>
         <input
@@ -1299,7 +1371,7 @@
   }
 
   .pop-banner-gcal {
-    background: linear-gradient(135deg, #065F46 0%, #047857 55%, #0D9488 100%);
+    background: var(--pop-ev-color, #0B8043);
   }
 
   .pop-banner-task {
@@ -1368,7 +1440,7 @@
     border: 1px solid var(--ink);
   }
 
-  .swatch-gcal { background: #10B981; }
+  .swatch-gcal { background: var(--pop-ev-color, #0B8043); }
   .swatch-day { background: var(--note-yellow); }
 
   .pop-task-check {
@@ -1524,26 +1596,33 @@
     gap: 0.3rem;
     min-height: 118px;
     padding: 0.45rem;
-    border: 1.5px solid var(--line);
+    border: 1.5px solid #CBD5E1;
     border-radius: var(--radius-sketch-sm);
-    background: var(--paper);
+    background: #FFFFFF;
     cursor: pointer;
     min-width: 0;
   }
 
   .day-cell:hover {
     border-color: var(--ink);
-    background: var(--paper-card);
+    background: #FFFFFF;
   }
 
   .day-cell.other-month {
-    opacity: 0.46;
-    background: var(--paper-subtle);
+    opacity: 0.65;
+    background: #F4F4F5;
+    border-color: #E4E4E7;
+  }
+
+  .day-cell.other-month .day-num {
+    color: #A1A1AA;
+    font-weight: 500;
+    font-size: 0.82rem;
   }
 
   .day-cell.is-today {
     background: var(--note-yellow);
-    border-color: var(--ink);
+    border: 2px solid var(--ink);
   }
 
   .day-cell.is-selected {
@@ -1559,9 +1638,9 @@
 
   .day-num {
     font-family: var(--font-mono);
-    font-size: 0.86rem;
-    font-weight: 700;
-    color: var(--ink);
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: #09090B;
   }
 
   .cell-quick-add {
@@ -1635,20 +1714,35 @@
   }
 
   .item-gcal-chip {
-    background: var(--note-sky);
-    color: #0369A1;
+    background: var(--ev-color, #0B8043);
+    color: #FFFFFF;
     font-weight: 600;
+    border-color: rgba(24, 24, 27, 0.25);
   }
 
   .item-task-chip {
     background: var(--note-mint);
-    color: var(--success-ink);
-    font-weight: 500;
+    color: #14532D;
+    font-weight: 600;
+    border-color: #4ADE80;
+  }
+
+  .item-task-chip.prio-high {
+    background: var(--note-rose);
+    color: #9F1239;
+    border-color: #FB7185;
+  }
+
+  .item-task-chip.prio-low {
+    background: var(--note-lavender);
+    color: #581C87;
+    border-color: #C084FC;
   }
 
   .item-task-chip.done {
     background: var(--paper-subtle);
     color: var(--ink-faint);
+    border-color: var(--line-dashed);
     text-decoration: line-through;
   }
 
