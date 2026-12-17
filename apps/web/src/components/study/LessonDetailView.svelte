@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { StudyLesson, StudyTrack } from '../../lib/study-roadmap';
+  import { renderInlineCode } from '../../lib/inline-code';
   import WebAnatomy3D from './WebAnatomy3D.svelte';
   import LayoutPatternsLab from './LayoutPatternsLab.svelte';
   import BaDiagramStudio from './BaDiagramStudio.svelte';
@@ -76,20 +77,20 @@
         <span class="wn-badge">{track.title}</span>
       </div>
       <h1>{lesson.title}</h1>
-      <p class="hero-sub">{lesson.shortDesc}</p>
+      <p class="hero-sub">{@html renderInlineCode(lesson.shortDesc)}</p>
 
       <div class="persp-grid">
         <div class="persp-box note-yellow">
           <strong>Góc nhìn BA (Nghiệp vụ & Thiết kế)</strong>
-          <p>{lesson.baView}</p>
+          <p>{@html renderInlineCode(lesson.baView)}</p>
         </div>
         <div class="persp-box note-sky">
           <strong>Góc nhìn Dev (Kỹ thuật & Code)</strong>
-          <p>{lesson.devView}</p>
+          <p>{@html renderInlineCode(lesson.devView)}</p>
         </div>
         <div class="persp-box note-mint">
           <strong>Ví dụ thật ngay trong WhatNote</strong>
-          <p>{lesson.whatnoteExample}</p>
+          <p>{@html renderInlineCode(lesson.whatnoteExample)}</p>
         </div>
       </div>
     </div>
@@ -129,14 +130,14 @@
         <h2>Điểm cốt lõi cần nhớ</h2>
         <ul class="takeaway-list">
           {#each lesson.keyTakeaways as pt}
-            <li>{pt}</li>
+            <li>{@html renderInlineCode(pt)}</li>
           {/each}
         </ul>
       </section>
 
       <section class="wn-card">
         <h2>Kiểm tra nhanh (1 câu chốt kiến thức)</h2>
-        <p class="q-text"><strong>{lesson.quiz.question}</strong></p>
+        <p class="q-text"><strong>{@html renderInlineCode(lesson.quiz.question)}</strong></p>
         <div class="q-opts">
           {#each lesson.quiz.options as opt, idx}
             <button
@@ -146,14 +147,14 @@
               class:wrong={pickedQuiz === idx && idx !== lesson.quiz.correctIndex}
               onclick={() => (pickedQuiz = idx)}
             >
-              {opt}
+              {@html renderInlineCode(opt)}
             </button>
           {/each}
         </div>
         {#if pickedQuiz !== undefined}
           <div class="q-explain" class:is-ok={pickedQuiz === lesson.quiz.correctIndex}>
             {pickedQuiz === lesson.quiz.correctIndex ? '✓ Chính xác! ' : '✗ Chưa đúng — '}
-            {lesson.quiz.explanation}
+            {@html renderInlineCode(lesson.quiz.explanation)}
           </div>
         {/if}
       </section>
@@ -221,6 +222,7 @@
   .hero-content h1 {
     font-size: clamp(1.75rem, 3vw, 2.3rem);
     margin: 0.45rem 0 0.35rem;
+    text-wrap: balance;
   }
 
   .hero-sub {

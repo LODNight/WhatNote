@@ -1,6 +1,7 @@
 <script lang="ts">
   import gsap from 'gsap';
   import type { StudyLesson, StudyTrack } from '../../lib/study-roadmap';
+  import { renderInlineCode } from '../../lib/inline-code';
 
   let {
     track,
@@ -99,8 +100,15 @@
     <!-- Top Peeking Sticky Note -->
     <div class="reel-slot">
       {#if prevLesson}
-        <button type="button" class="reel-note-peek {trackNoteClass}" onclick={() => step(-1)}>
-          <span class="peek-code font-mono">▲ {prevLesson.code}</span>
+        <button
+          type="button"
+          class="reel-note-peek {trackNoteClass}"
+          onclick={() => step(-1)}
+          title="Chuyển lên bài trước: {prevLesson.title}"
+          aria-label="Chuyển lên bài trước: Bài {prevLesson.code} {prevLesson.title}"
+        >
+          <span class="peek-arrow" aria-hidden="true">▲</span>
+          <span class="peek-code font-mono">Bài {prevLesson.code}</span>
           <span class="peek-title">{prevLesson.title}</span>
         </button>
       {:else}
@@ -119,24 +127,24 @@
       <div class="note-meta-row">
         <span class="note-code font-mono">Bài {activeLesson.code}</span>
         {#if completedLessons[activeLesson.id]}
-          <span class="note-status done">✓ Đã hiểu</span>
+          <span class="note-status-badge status-done">✓ Đã học</span>
         {:else}
-          <span class="note-status">Chưa học</span>
+          <span class="note-status-badge status-todo">Chưa học</span>
         {/if}
       </div>
 
       <h2>{activeLesson.title}</h2>
-      <p class="note-summary">{activeLesson.shortDesc}</p>
+      <p class="note-summary">{@html renderInlineCode(activeLesson.shortDesc)}</p>
 
       <ul class="note-points">
-        <li><strong>BA:</strong> {activeLesson.baView}</li>
-        <li><strong>Dev:</strong> {activeLesson.devView}</li>
+        <li><strong>BA:</strong> {@html renderInlineCode(activeLesson.baView)}</li>
+        <li><strong>Dev:</strong> {@html renderInlineCode(activeLesson.devView)}</li>
       </ul>
 
       <div class="note-footer">
         <button
           type="button"
-          class="wn-btn wn-btn-primary wn-btn-sm"
+          class="wn-btn wn-btn-primary wn-btn-sm footer-btn"
           onclick={() => onOpenLesson(activeLesson)}
           data-testid="btn-open-lesson-detail"
         >
@@ -144,11 +152,25 @@
         </button>
 
         <div class="note-nav-btns">
-          <button type="button" class="wn-btn wn-btn-sm" onclick={() => step(-1)} disabled={!prevLesson} aria-label="Bài trước">
-            ↑
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm footer-btn"
+            onclick={() => step(-1)}
+            disabled={!prevLesson}
+            title={prevLesson ? `Chuyển về bài trước: ${prevLesson.title}` : 'Đang ở bài đầu tiên của chặng'}
+            aria-label="Chuyển về bài trước"
+          >
+            ↑ Bài trước
           </button>
-          <button type="button" class="wn-btn wn-btn-sm" onclick={() => step(1)} disabled={!nextLesson} aria-label="Bài sau">
-            ↓
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm footer-btn"
+            onclick={() => step(1)}
+            disabled={!nextLesson}
+            title={nextLesson ? `Chuyển sang bài sau: ${nextLesson.title}` : 'Đang ở bài cuối của chặng'}
+            aria-label="Chuyển sang bài sau"
+          >
+            ↓ Bài sau
           </button>
         </div>
       </div>
@@ -157,8 +179,15 @@
     <!-- Bottom Peeking Sticky Note -->
     <div class="reel-slot">
       {#if nextLesson}
-        <button type="button" class="reel-note-peek {trackNoteClass}" onclick={() => step(1)}>
-          <span class="peek-code font-mono">▼ {nextLesson.code}</span>
+        <button
+          type="button"
+          class="reel-note-peek {trackNoteClass}"
+          onclick={() => step(1)}
+          title="Chuyển xuống bài sau: {nextLesson.title}"
+          aria-label="Chuyển xuống bài sau: Bài {nextLesson.code} {nextLesson.title}"
+        >
+          <span class="peek-arrow" aria-hidden="true">▼</span>
+          <span class="peek-code font-mono">Bài {nextLesson.code}</span>
           <span class="peek-title">{nextLesson.title}</span>
         </button>
       {:else}
@@ -215,35 +244,51 @@
   }
 
   .reel-note-peek {
-    width: 82%;
-    padding: 0.5rem 0.9rem;
+    width: 88%;
+    padding: 0.55rem 0.95rem;
     border: 1.5px solid var(--ink);
     border-radius: 4px 10px 6px 8px / 8px 4px 10px 6px;
-    box-shadow: 2px 2px 0px #18181B;
-    opacity: 0.62;
+    box-shadow: 2px 3px 0px #18181B;
+    opacity: 0.88;
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.55rem;
     text-align: left;
-    transition: opacity 140ms ease, transform 140ms ease;
+    transition: opacity 150ms ease, transform 150ms ease, box-shadow 150ms ease;
   }
 
   .reel-note-peek:hover {
-    opacity: 0.96;
-    transform: translateY(-1px);
+    opacity: 1;
+    transform: translateY(-2px);
+    box-shadow: 4px 5px 0px #18181B;
+  }
+
+  .peek-arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: 1.5px solid var(--ink);
+    color: var(--ink);
+    font-size: 0.65rem;
+    font-weight: 700;
+    flex-shrink: 0;
   }
 
   .peek-code {
-    font-size: 0.74rem;
+    font-size: 0.76rem;
     font-weight: 700;
-    color: var(--ink-secondary);
+    color: var(--ink);
     flex-shrink: 0;
   }
 
   .peek-title {
     font-family: var(--font-hand);
-    font-size: 1.12rem;
+    font-size: 1.15rem;
     font-weight: 700;
     color: var(--ink);
     white-space: nowrap;
@@ -283,22 +328,36 @@
 
   .note-code {
     font-weight: 700;
-    color: var(--ink-secondary);
+    color: var(--ink);
   }
 
-  .note-status {
-    font-weight: 600;
-    color: var(--ink-faint);
+  .note-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.16rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    border: 1.5px solid var(--ink);
   }
 
-  .note-status.done {
+  .note-status-badge.status-todo {
+    background: #FFFFFF;
+    color: var(--ink);
+  }
+
+  .note-status-badge.status-done {
+    background: var(--success-bg);
     color: var(--success-ink);
+    border-color: var(--success-ink);
   }
 
   .reel-note-center h2 {
     font-size: 1.7rem;
-    line-height: 1.18;
+    line-height: 1.2;
     margin: 0;
+    text-wrap: balance;
   }
 
   .note-summary {
@@ -325,12 +384,13 @@
     justify-content: space-between;
     align-items: center;
     gap: 0.5rem;
+    flex-wrap: wrap;
     margin-top: 0.35rem;
   }
 
   .note-nav-btns {
     display: flex;
-    gap: 0.3rem;
+    gap: 0.35rem;
   }
 
   @media (max-width: 820px) {
@@ -339,6 +399,9 @@
     }
     .reel-stage {
       width: 100%;
+    }
+    .footer-btn, .reel-note-peek {
+      min-height: 44px;
     }
   }
 </style>
