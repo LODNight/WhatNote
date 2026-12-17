@@ -30,12 +30,14 @@
     }>
   >([]);
 
+  const stickyBgByIndex = ['note-yellow', 'note-sky', 'note-mint', 'note-lavender', 'note-peach', 'note-rose'];
+
   // Three.js mutable refs outside $state
   let scene: THREE.Scene | null = null;
   let camera: THREE.PerspectiveCamera | null = null;
   let renderer: THREE.WebGLRenderer | null = null;
   let treeGroup: THREE.Group | null = null;
-  let nodeMeshes = new Map<string, { orb: THREE.Mesh; halo: THREE.Mesh; worldPos: THREE.Vector3 }>();
+  let nodeMeshes = new Map<string, { pin: THREE.Mesh; worldPos: THREE.Vector3 }>();
   let rafId = 0;
 
   // Camera animation targets (starts at bottom root Chặng 1 and grows UPWARD to Chặng 6)
@@ -89,7 +91,9 @@
   function handleWheelOnTree(e: WheelEvent) {
     if (activeTrackId) return; // When zoomed in, LessonReel handles wheel
     e.preventDefault();
-    const next = Math.max(0, Math.min(1, scrollProgress + e.deltaY * 0.00075));
+    // Natural physical direction: scroll UP (deltaY < 0) climbs UP the tree (Chặng 1 -> 6);
+    // scroll DOWN (deltaY > 0) moves DOWN toward the roots (Chặng 6 -> 1).
+    const next = Math.max(0, Math.min(1, scrollProgress - e.deltaY * 0.00075));
     scrollProgress = next;
   }
 
@@ -168,32 +172,20 @@
       });
       treeGroup.add(new THREE.Mesh(branchGeo, branchMat));
 
-      // Node Orb
-      const orbGeo = new THREE.SphereGeometry(0.52, 28, 28);
-      const orbMat = new THREE.MeshStandardMaterial({
+      // Small crisp 3D push-pin anchor at the branch tip (the sticky note pins directly onto this point)
+      const pinGeo = new THREE.SphereGeometry(0.16, 18, 18);
+      const pinMat = new THREE.MeshStandardMaterial({
         color: track.hex,
-        roughness: 0.3,
-        metalness: 0.1,
-        emissive: new THREE.Color(track.hex),
-        emissiveIntensity: 0.18
+        roughness: 0.35,
+        metalness: 0.1
       });
-      const orb = new THREE.Mesh(orbGeo, orbMat);
-      orb.position.copy(nodePos);
-      orb.userData = { trackId: track.id };
-      treeGroup.add(orb);
-      raycastTargets.push(orb);
+      const pin = new THREE.Mesh(pinGeo, pinMat);
+      pin.position.copy(nodePos);
+      pin.userData = { trackId: track.id };
+      treeGroup.add(pin);
+      raycastTargets.push(pin);
 
-      // Outer Ink Ring Halo
-      const haloGeo = new THREE.TorusGeometry(0.68, 0.045, 12, 40);
-      const haloMat = new THREE.MeshStandardMaterial({
-        color: 0x18181b,
-        roughness: 0.6
-      });
-      const halo = new THREE.Mesh(haloGeo, haloMat);
-      halo.position.copy(nodePos);
-      treeGroup.add(halo);
-
-      nodeMeshes.set(track.id, { orb, halo, worldPos: nodePos });
+      nodeMeshes.set(track.id, { pin, worldPos: nodePos });
     }
 
     // Subtle floating notebook dust particles
@@ -262,9 +254,8 @@
         const isSelected = activeTrackId === track.id;
         const isHovered = hoveredTrackId === track.id;
 
-        const pulse = isSelected || isHovered ? 1.16 : 1 + Math.sin(elapsed * 2 + track.index) * 0.04;
-        entry.orb.scale.setScalar(pulse);
-        entry.halo.rotation.z = elapsed * 0.35 * (track.side === 'right' ? 1 : -1);
+        const pulse = isSelected || isHovered ? 1.35 : 1 + Math.sin(elapsed * 2 + track.index) * 0.06;
+        entry.pin.scale.setScalar(pulse);
 
         tmpVec.copy(entry.worldPos).project(camera);
         const sx = (tmpVec.x * 0.5 + 0.5) * w;
@@ -306,25 +297,26 @@
 >
   <div bind:this={stageEl} class="tree-canvas" data-testid="skill-tree-canvas"></div>
 
-  <!-- Projected Razor-Sharp Interactive Labels on Each 3D Branch Node -->
+  <!-- Sticky-Note Cards Pinned Directly Onto Each 3D Branch Tip -->
   {#if !activeTrackId}
     <div class="node-overlay">
       {#each projectedNodes as item (item.track.id)}
         {#if item.visible}
           <button
             type="button"
-            class="tree-node-card side-{item.track.side}"
-            style="left: {item.x}px; top: {item.y}px; --node-color: {item.track.color};"
+            class="tree-sticky-note {stickyBgByIndex[(item.track.index - 1) % stickyBgByIndex.length]}"
+            style="left: {item.x}px; top: {item.y}px; --node-color: {item.track.color}; --rot: {item.track.side === 'right' ? '1.6deg' : '-1.6deg'};"
             onmouseenter={() => (hoveredTrackId = item.track.id)}
             onmouseleave={() => (hoveredTrackId = null)}
             onclick={() => onSelectTrack(item.track)}
             data-testid="tree-node-{item.track.id}"
           >
+            <span class="sticky-pin" style="background: {item.track.color};" aria-hidden="true"></span>
             <div class="node-top">
               <span class="node-pill font-mono" style="background: {item.track.color};">
                 Chặng {item.track.index}
               </span>
-              <span class="node-prog font-mono">{item.doneCount}/{item.totalCount}</span>
+              <span class="node-prog font-mono">{item.doneCount}/{item.totalCount} bài</span>
             </div>
             <strong>{item.track.title.replace(/^Chặng \d+:\s*/, '')}</strong>
             <span class="node-sub">{item.track.subtitle}</span>
@@ -335,7 +327,7 @@
 
     <!-- Scroll Guide & Quick Chapter Rail -->
     <div class="tree-scroll-rail" aria-label="Điều hướng nhanh 6 chặng">
-      <div class="rail-hint">Cuộn chuột để leo lên ngọn cây ↑</div>
+      <div class="rail-hint">Cuộn lên để leo ngọn cây ↑</div>
       <div class="rail-dots">
         {#each STUDY_TRACKS as track, idx}
           <button
@@ -379,34 +371,40 @@
     overflow: hidden;
   }
 
-  .tree-node-card {
+  .tree-sticky-note {
     position: absolute;
     pointer-events: auto;
-    width: 260px;
-    padding: 0.7rem 0.9rem;
+    width: 248px;
+    padding: 0.9rem 0.95rem 0.8rem;
     border: 1.5px solid var(--ink);
-    border-radius: var(--radius-sketch-sm);
-    background: rgba(255, 255, 255, 0.95);
-    box-shadow: 3px 3px 0px #18181B;
+    border-radius: 4px 12px 6px 10px / 10px 4px 12px 6px;
+    box-shadow: 3px 4px 0px #18181B, 0 8px 18px rgba(24, 24, 27, 0.12);
     text-align: left;
     cursor: pointer;
     display: flex;
     flex-direction: column;
-    gap: 0.22rem;
-    transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+    gap: 0.25rem;
+    transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
+    transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
   }
 
-  .tree-node-card.side-right {
-    transform: translate(34px, -50%);
-  }
-
-  .tree-node-card.side-left {
-    transform: translate(calc(-100% - 34px), -50%);
-  }
-
-  .tree-node-card:hover {
+  .tree-sticky-note:hover {
+    transform: translate(-50%, -54%) rotate(0deg) scale(1.04);
     border-color: var(--node-color);
-    box-shadow: 4px 4px 0px var(--node-color);
+    box-shadow: 5px 6px 0px var(--node-color), 0 12px 24px rgba(24, 24, 27, 0.18);
+    z-index: 5;
+  }
+
+  .sticky-pin {
+    position: absolute;
+    top: -7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ink);
+    box-shadow: 1px 1px 0px var(--ink);
   }
 
   .node-top {
@@ -420,7 +418,7 @@
     color: #FFFFFF;
     font-size: 0.7rem;
     font-weight: 700;
-    padding: 0.1rem 0.45rem;
+    padding: 0.1rem 0.48rem;
     border-radius: 99px;
   }
 
@@ -430,10 +428,11 @@
     color: var(--ink-secondary);
   }
 
-  .tree-node-card strong {
-    font-size: 0.95rem;
+  .tree-sticky-note strong {
+    font-family: var(--font-hand);
+    font-size: 1.28rem;
     color: var(--ink);
-    line-height: 1.25;
+    line-height: 1.18;
   }
 
   .node-sub {
@@ -487,15 +486,12 @@
   }
 
   @media (max-width: 760px) {
-    .tree-node-card {
-      width: 190px;
-      padding: 0.5rem 0.65rem;
+    .tree-sticky-note {
+      width: 175px;
+      padding: 0.65rem 0.7rem 0.6rem;
     }
-    .tree-node-card.side-right {
-      transform: translate(18px, -50%);
-    }
-    .tree-node-card.side-left {
-      transform: translate(calc(-100% - 18px), -50%);
+    .tree-sticky-note strong {
+      font-size: 1.05rem;
     }
     .node-sub {
       display: none;
