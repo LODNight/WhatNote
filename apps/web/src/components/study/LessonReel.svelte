@@ -71,10 +71,18 @@
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+  function handleOverlayClick(e: MouseEvent) {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('.reel-center-card, .reel-peek, .reel-topbar')) return;
+    onBackToTree();
+  }
 </script>
 
 <!-- Vertical Filmstrip / Reel Overlay positioned on Left/Center while Zoomed 3D Branch sits on the Right -->
-<div class="reel-overlay" onwheel={handleReelWheel} data-testid="lesson-reel">
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="reel-overlay" onwheel={handleReelWheel} onclick={handleOverlayClick} data-testid="lesson-reel">
   <div class="reel-topbar">
     <button type="button" class="wn-btn wn-btn-sm" onclick={onBackToTree} data-testid="btn-back-to-tree">
       ← Quay lại Cây Kỹ Năng

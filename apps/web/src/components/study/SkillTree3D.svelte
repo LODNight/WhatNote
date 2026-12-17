@@ -38,13 +38,13 @@
   let nodeMeshes = new Map<string, { orb: THREE.Mesh; halo: THREE.Mesh; worldPos: THREE.Vector3 }>();
   let rafId = 0;
 
-  // Camera animation targets (driven by GSAP on scroll or branch zoom)
-  const camTarget = { x: 0, y: 5.5, z: 13.5, lookX: 0, lookY: 5.0 };
+  // Camera animation targets (starts at bottom root Chặng 1 and grows UPWARD to Chặng 6)
+  const camTarget = { x: 0, y: -6.0, z: 13.2, lookX: 0, lookY: -5.6 };
 
   function getTrackWorldPos(index0: number, side: 'left' | 'right'): THREE.Vector3 {
-    const y = 7.2 - index0 * 2.9;
+    const y = -7.2 + index0 * 2.9;
     const x = side === 'right' ? 2.55 : -2.55;
-    const z = (index0 % 2 === 0 ? 0.35 : -0.2);
+    const z = index0 % 2 === 0 ? 0.35 : -0.2;
     return new THREE.Vector3(x, y, z);
   }
 
@@ -54,7 +54,6 @@
       if (!track) return;
       const pos = getTrackWorldPos(track.index - 1, track.side);
       // Zoom right into the chosen branch and shift it neatly to the RIGHT edge of screen
-      // (matching user's Sketch #2 so the Lesson Reel sits cleanly on the left/center!)
       gsap.to(camTarget, {
         x: pos.x - 2.35,
         y: pos.y,
@@ -66,14 +65,14 @@
         overwrite: true
       });
     } else {
-      // Overview scroll along the vertical organic root tree
-      const yPos = 6.2 - progress * 12.2;
+      // Overview scroll climbs UPWARD from Chặng 1 (bottom) -> Chặng 6 (top)
+      const yPos = -6.0 + progress * 12.2;
       gsap.to(camTarget, {
         x: 0,
         y: yPos,
         z: 13.2,
         lookX: 0,
-        lookY: yPos - 0.35,
+        lookY: yPos + 0.35,
         duration: 0.55,
         ease: 'power2.out',
         overwrite: true
@@ -124,15 +123,15 @@
     treeGroup = new THREE.Group();
     scene.add(treeGroup);
 
-    // 1. Main Organic Winding Root Stem (Crimson Ink style matching Sketch #1)
+    // 1. Main Organic Winding Root Stem growing BOTTOM -> TOP
     const stemPoints = [
-      new THREE.Vector3(-0.15, 9.2, 0),
-      new THREE.Vector3(0.35, 6.2, 0.15),
-      new THREE.Vector3(-0.32, 2.8, -0.1),
+      new THREE.Vector3(-0.1, -9.8, 0),
+      new THREE.Vector3(0.24, -7.2, 0.08),
+      new THREE.Vector3(-0.3, -4.0, -0.08),
       new THREE.Vector3(0.38, -0.5, 0.12),
-      new THREE.Vector3(-0.28, -4.0, -0.08),
-      new THREE.Vector3(0.22, -7.2, 0.08),
-      new THREE.Vector3(-0.1, -9.8, 0)
+      new THREE.Vector3(-0.32, 2.8, -0.1),
+      new THREE.Vector3(0.34, 6.2, 0.14),
+      new THREE.Vector3(-0.12, 9.4, 0)
     ];
     const stemCurve = new THREE.CatmullRomCurve3(stemPoints);
     const stemGeo = new THREE.TubeGeometry(stemCurve, 96, 0.11, 10, false);
@@ -144,17 +143,19 @@
     const stemMesh = new THREE.Mesh(stemGeo, stemMat);
     treeGroup.add(stemMesh);
 
-    // 2. Organic Branches + Glowing Track Nodes
+    // 2. Organic Branches sprouting UPWARD + Glowing Track Nodes
     const raycastTargets: THREE.Object3D[] = [];
 
     for (const track of STUDY_TRACKS) {
       const idx0 = track.index - 1;
       const nodePos = getTrackWorldPos(idx0, track.side);
-      const tParam = Math.min(0.92, Math.max(0.08, (9.2 - nodePos.y) / 19.0));
+      // Anchor slightly below the node so each branch sprouts upward organically
+      const anchorY = nodePos.y - 0.75;
+      const tParam = Math.min(0.92, Math.max(0.06, (anchorY + 9.8) / 19.2));
       const stemAnchor = stemCurve.getPointAt(tParam);
 
       const midX = (stemAnchor.x + nodePos.x) * 0.52;
-      const midY = nodePos.y - (track.side === 'right' ? 0.42 : -0.32);
+      const midY = (stemAnchor.y + nodePos.y) * 0.5 + 0.15;
       const branchCurve = new THREE.CatmullRomCurve3([
         stemAnchor,
         new THREE.Vector3(midX, midY, nodePos.z * 0.6),
@@ -334,7 +335,7 @@
 
     <!-- Scroll Guide & Quick Chapter Rail -->
     <div class="tree-scroll-rail" aria-label="Điều hướng nhanh 6 chặng">
-      <div class="rail-hint">Cuộn chuột để đi dọc rễ cây ↓</div>
+      <div class="rail-hint">Cuộn chuột để leo lên ngọn cây ↑</div>
       <div class="rail-dots">
         {#each STUDY_TRACKS as track, idx}
           <button
