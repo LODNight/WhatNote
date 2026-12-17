@@ -1,232 +1,217 @@
 <script lang="ts">
-  import WebAnatomy3D from './WebAnatomy3D.svelte';
-  import LayoutPatternsLab from './LayoutPatternsLab.svelte';
-  import { LAYOUT_QUIZ } from '../../lib/study-data';
+  import {
+    ALL_STUDY_LESSONS,
+    STUDY_TRACKS,
+    getTrackById,
+    type StudyLesson,
+    type StudyTrack
+  } from '../../lib/study-roadmap';
+  import SkillTree3D from './SkillTree3D.svelte';
+  import LessonReel from './LessonReel.svelte';
+  import LessonDetailView from './LessonDetailView.svelte';
 
   let { onNotify }: { onNotify?: (msg: string) => void } = $props();
 
-  type StudySection = 'anatomy' | 'layouts' | 'quiz';
-  let activeSection = $state<StudySection>('anatomy');
+  const STORAGE_KEY = 'whatnote_study_roadmap_progress_v2';
 
-  const PROGRESS_KEY = 'whatnote_study_web_layout_v1';
-
-  interface StudyProgressState {
-    completed: Record<StudySection, boolean>;
-    notes: string;
+  interface StoredStudyData {
+    completed: Record<string, boolean>;
+    notes: Record<string, string>;
   }
 
-  const initialProgress = ((): StudyProgressState => {
-    if (typeof window === 'undefined') {
-      return { completed: { anatomy: false, layouts: false, quiz: false }, notes: '' };
-    }
+  const initialData = ((): StoredStudyData => {
+    if (typeof window === 'undefined') return { completed: {}, notes: {} };
     try {
-      const raw = localStorage.getItem(PROGRESS_KEY);
-      if (raw) return JSON.parse(raw) as StudyProgressState;
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as StoredStudyData;
+        return {
+          completed: parsed.completed ?? {},
+          notes: parsed.notes ?? {}
+        };
+      }
     } catch {
       // ignore
     }
-    return { completed: { anatomy: false, layouts: false, quiz: false }, notes: '' };
+    return { completed: {}, notes: {} };
   })();
 
-  let completed = $state<Record<StudySection, boolean>>(initialProgress.completed);
-  let studyNotes = $state<string>(initialProgress.notes);
-  let quizAnswers = $state<Record<string, number>>({});
+  let completed = $state<Record<string, boolean>>(initialData.completed);
+  let notes = $state<Record<string, string>>(initialData.notes);
 
+  // 3-tier navigation:
+  // 1) activeTrackId === null && activeLesson === null -> 3D Organic Root Skill Tree
+  // 2) activeTrackId !== null && activeLesson === null -> Zoomed Branch + Vertical Lesson Reel
+  // 3) activeLesson !== null -> Full Individual Lesson Detail View
+  let activeTrackId = $state<string | null>(null);
+  let activeLesson = $state<StudyLesson | null>(null);
+
+  const activeTrack = $derived<StudyTrack | null>(
+    activeTrackId ? getTrackById(activeTrackId) ?? null : null
+  );
+
+  const totalLessons = ALL_STUDY_LESSONS.length;
   const completedCount = $derived(
-    Object.values(completed).filter(Boolean).length
+    ALL_STUDY_LESSONS.filter((l) => completed[l.id]).length
   );
-  const progressPercent = $derived(Math.round((completedCount / 3) * 100));
+  const overallPercent = $derived(
+    totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0
+  );
 
-  function persistProgress() {
+  function saveState() {
     if (typeof window === 'undefined') return;
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ completed, notes: studyNotes }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ completed, notes }));
   }
 
-  function toggleComplete(sec: StudySection) {
-    completed = { ...completed, [sec]: !completed[sec] };
-    persistProgress();
-    onNotify?.(completed[sec] ? 'Đã đánh dấu hoàn thành phần này!' : 'Đã bỏ đánh dấu hoàn thành.');
+  function handleSelectTrack(track: StudyTrack) {
+    activeTrackId = track.id;
+    activeLesson = null;
   }
 
-  function saveNotes() {
-    persistProgress();
-    onNotify?.('Đã lưu ghi chú học tập.');
+  function handleOpenLesson(lesson: StudyLesson) {
+    activeTrackId = lesson.trackId;
+    activeLesson = lesson;
   }
 
-  function pickAnswer(qId: string, idx: number) {
-    quizAnswers = { ...quizAnswers, [qId]: idx };
+  function handleToggleComplete(lessonId: string) {
+    completed = { ...completed, [lessonId]: !completed[lessonId] };
+    saveState();
+    onNotify?.(completed[lessonId] ? 'Đã đánh dấu hoàn thành bài học!' : 'Đã bỏ đánh dấu hoàn thành.');
   }
 
-  const quizScore = $derived(
-    LAYOUT_QUIZ.filter((q) => quizAnswers[q.id] === q.correctIndex).length
-  );
+  function handleSaveLessonNote(lessonId: string, text: string) {
+    notes = { ...notes, [lessonId]: text };
+    saveState();
+    onNotify?.('Đã lưu ghi chú bài học.');
+  }
+
+  function getNextLesson(current: StudyLesson): StudyLesson | null {
+    const idx = ALL_STUDY_LESSONS.findIndex((l) => l.id === current.id);
+    if (idx >= 0 && idx + 1 < ALL_STUDY_LESSONS.length) {
+      return ALL_STUDY_LESSONS[idx + 1];
+    }
+    return null;
+  }
 </script>
 
-<div class="study-page">
-  <section class="study-hero">
-    <div class="hero-left">
-      <span class="wn-badge note-sky">Nhánh Study · Kiến thức Web</span>
-      <h1>Cấu trúc thiết kế & Bố cục Trang Web</h1>
-      <p class="sub">
-        Trực quan hóa 3D bằng Three.js, tương tác mượt với GSAP và thực hành từng quy tắc bố cục từ cơ bản đến nâng cao.
-      </p>
-    </div>
-
-    <div class="wn-sticky note-yellow progress-box">
-      <div class="prog-head">
-        <span>Tiến độ chuyên đề</span>
-        <strong class="font-mono">{completedCount}/3 ({progressPercent}%)</strong>
-      </div>
-      <div class="bar-track">
-        <div class="bar-fill" style="width: {progressPercent}%"></div>
-      </div>
-      <button
-        type="button"
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={completed[activeSection]}
-        onclick={() => toggleComplete(activeSection)}
-      >
-        {completed[activeSection] ? '✓ Đã hiểu phần này' : 'Đánh dấu đã hiểu phần này'}
-      </button>
-    </div>
-  </section>
-
-  <!-- Study Section Navigation -->
-  <nav class="study-tabs" aria-label="Các phần bài học">
-    <button
-      type="button"
-      class="wn-btn"
-      class:wn-btn-primary={activeSection === 'anatomy'}
-      onclick={() => (activeSection = 'anatomy')}
-      data-testid="study-tab-anatomy"
-    >
-      <span>🧊 1. Giải phẫu 3D Trang Web</span>
-      {#if completed.anatomy}<span class="done-tick">✓</span>{/if}
-    </button>
-    <button
-      type="button"
-      class="wn-btn"
-      class:wn-btn-primary={activeSection === 'layouts'}
-      onclick={() => (activeSection = 'layouts')}
-      data-testid="study-tab-layouts"
-    >
-      <span>📐 2. Phòng Lab Bố cục (GSAP)</span>
-      {#if completed.layouts}<span class="done-tick">✓</span>{/if}
-    </button>
-    <button
-      type="button"
-      class="wn-btn"
-      class:wn-btn-primary={activeSection === 'quiz'}
-      onclick={() => (activeSection = 'quiz')}
-      data-testid="study-tab-quiz"
-    >
-      <span>📝 3. Trắc nghiệm & Ghi chú</span>
-      {#if completed.quiz}<span class="done-tick">✓</span>{/if}
-    </button>
-  </nav>
-
-  {#if activeSection === 'anatomy'}
-    <WebAnatomy3D />
-  {:else if activeSection === 'layouts'}
-    <LayoutPatternsLab />
+<div class="study-shell">
+  {#if activeLesson && activeTrack}
+    {@const nextLesson = getNextLesson(activeLesson)}
+    <LessonDetailView
+      track={activeTrack}
+      lesson={activeLesson}
+      isCompleted={Boolean(completed[activeLesson.id])}
+      noteText={notes[activeLesson.id] ?? ''}
+      hasNext={Boolean(nextLesson)}
+      onToggleComplete={() => activeLesson && handleToggleComplete(activeLesson.id)}
+      onSaveNote={(val) => activeLesson && handleSaveLessonNote(activeLesson.id, val)}
+      onBackToReel={() => (activeLesson = null)}
+      onBackToTree={() => {
+        activeLesson = null;
+        activeTrackId = null;
+      }}
+      onNextLesson={() => nextLesson && handleOpenLesson(nextLesson)}
+    />
   {:else}
-    <div class="quiz-notes-grid">
-      <section class="wn-card quiz-card">
-        <div class="quiz-head">
-          <h2>Kiểm tra nhanh kiến thức bố cục</h2>
-          <span class="wn-badge note-mint font-mono">Đúng {quizScore}/{LAYOUT_QUIZ.length}</span>
-        </div>
+    <!-- Top Study Roadmap Header -->
+    <section class="study-header">
+      <div>
+        <span class="wn-badge note-sky">Nhánh Study · Roadmap Lập trình Web & BA</span>
+        <h1>Cây Kỹ Năng Kiến Thức Web</h1>
+        <p class="sub">
+          Cuộn chuột để đi dọc rễ cây 6 chặng · Bấm vào bất kỳ chặng nào để zoom vào nhánh và lăn cuộn băng chọn bài học.
+        </p>
+      </div>
 
-        <div class="quiz-list">
-          {#each LAYOUT_QUIZ as q, qIdx (q.id)}
-            {@const picked = quizAnswers[q.id]}
-            <div class="quiz-item">
-              <div class="q-title"><strong>Câu {qIdx + 1}:</strong> {q.question}</div>
-              <div class="q-options">
-                {#each q.options as opt, oIdx}
-                  <button
-                    type="button"
-                    class="opt-btn"
-                    class:picked={picked === oIdx}
-                    class:correct={picked !== undefined && oIdx === q.correctIndex}
-                    class:wrong={picked === oIdx && oIdx !== q.correctIndex}
-                    onclick={() => pickAnswer(q.id, oIdx)}
-                  >
-                    {opt}
-                  </button>
-                {/each}
-              </div>
-              {#if picked !== undefined}
-                <div class="q-explain" class:is-ok={picked === q.correctIndex}>
-                  {picked === q.correctIndex ? '✓ Chính xác! ' : '✗ Chưa đúng — '}
-                  {q.explanation}
-                </div>
-              {/if}
-            </div>
-          {/each}
+      <div class="wn-sticky note-yellow overall-box">
+        <div class="prog-row">
+          <span>Tiến độ toàn lộ trình</span>
+          <strong class="font-mono">{completedCount}/{totalLessons} bài ({overallPercent}%)</strong>
         </div>
-      </section>
+        <div class="bar-track">
+          <div class="bar-fill" style="width: {overallPercent}%"></div>
+        </div>
+      </div>
+    </section>
 
-      <aside class="wn-card notes-card">
-        <h2>Ghi chú cá nhân (Kỹ thuật Feynman)</h2>
-        <p class="sub">Tự tóm tắt lại bằng lời của bạn để nhớ lâu hơn (lưu tự động trên trình duyệt).</p>
-        <textarea
-          rows="10"
-          class="wn-textarea"
-          placeholder="Ví dụ:&#10;- Flexbox dùng cho 1 chiều, Grid dùng cho 2 chiều&#10;- Z-pattern cho Landing page, F-pattern cho bài đọc..."
-          bind:value={studyNotes}
-        ></textarea>
-        <button type="button" class="wn-btn wn-btn-primary wn-btn-sm" onclick={saveNotes}>
-          Lưu ghi chú
-        </button>
-      </aside>
+    <!-- Single Shared Three.js Root Skill Tree + Zoomed Lesson Reel Overlay -->
+    <div class="tree-stage-container">
+      <SkillTree3D
+        {activeTrackId}
+        paused={Boolean(activeLesson)}
+        completedLessons={completed}
+        onSelectTrack={handleSelectTrack}
+      />
+
+      {#if activeTrack}
+        <LessonReel
+          track={activeTrack}
+          completedLessons={completed}
+          onOpenLesson={handleOpenLesson}
+          onBackToTree={() => (activeTrackId = null)}
+        />
+      {/if}
     </div>
+
+    <!-- Quick Accessible Track Index Below the 3D Tree -->
+    <section class="track-quick-strip" aria-label="Danh sách 6 chặng học">
+      {#each STUDY_TRACKS as track}
+        {@const done = track.lessons.filter((l) => completed[l.id]).length}
+        <button
+          type="button"
+          class="wn-btn wn-btn-sm"
+          class:wn-btn-primary={activeTrackId === track.id}
+          onclick={() => handleSelectTrack(track)}
+          data-testid="quick-track-{track.index}"
+        >
+          <span class="strip-dot" style="background: {track.color};"></span>
+          <span>Chặng {track.index}: {track.title.replace(/^Chặng \d+:\s*/, '')}</span>
+          <span class="font-mono">({done}/{track.lessons.length})</span>
+        </button>
+      {/each}
+    </section>
   {/if}
 </div>
 
 <style>
-  .study-page {
+  .study-shell {
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1rem;
   }
 
-  .study-hero {
+  .study-header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 1.25rem;
+    align-items: flex-end;
+    gap: 1rem;
     flex-wrap: wrap;
   }
 
-  .hero-left {
-    flex: 1;
-    min-width: 280px;
-  }
-
-  .hero-left h1 {
+  .study-header h1 {
     font-size: clamp(1.9rem, 3.2vw, 2.5rem);
-    margin-top: 0.45rem;
+    margin-top: 0.4rem;
   }
 
   .sub {
-    margin: 0.3rem 0 0;
+    margin: 0.25rem 0 0;
     color: var(--ink-secondary);
     font-size: 0.92rem;
   }
 
-  .progress-box {
-    min-width: 260px;
-    padding: 0.95rem 1.1rem;
+  .overall-box {
+    min-width: 270px;
+    padding: 0.85rem 1.05rem;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.45rem;
   }
 
-  .prog-head {
+  .prog-row {
     display: flex;
     justify-content: space-between;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
+    gap: 0.75rem;
   }
 
   .bar-track {
@@ -243,122 +228,22 @@
     transition: width 220ms ease;
   }
 
-  .study-tabs {
+  .tree-stage-container {
+    position: relative;
+    width: 100%;
+  }
+
+  .track-quick-strip {
     display: flex;
-    gap: 0.55rem;
+    gap: 0.45rem;
     flex-wrap: wrap;
   }
 
-  .done-tick {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
+  .strip-dot {
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
-    background: var(--success-bg);
-    color: var(--success-ink);
-    border: 1px solid var(--success-ink);
-    font-size: 0.72rem;
-  }
-
-  .quiz-notes-grid {
-    display: grid;
-    grid-template-columns: 1.35fr minmax(280px, 380px);
-    gap: 1.25rem;
-    align-items: start;
-  }
-
-  @media (max-width: 860px) {
-    .quiz-notes-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .quiz-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-  }
-
-  .quiz-card h2, .notes-card h2 {
-    font-size: 1.5rem;
-    margin: 0;
-  }
-
-  .quiz-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .quiz-item {
-    padding: 0.9rem;
-    border: 1.5px solid var(--line);
-    border-radius: var(--radius-sketch-sm);
-    background: var(--paper);
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-  }
-
-  .q-options {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.45rem;
-  }
-
-  @media (max-width: 640px) {
-    .q-options {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .opt-btn {
-    text-align: left;
-    padding: 0.5rem 0.75rem;
-    border: 1.5px solid var(--line-dashed);
-    border-radius: var(--radius-sketch-sm);
-    background: #FFFFFF;
-    cursor: pointer;
-    font-size: 0.88rem;
-  }
-
-  .opt-btn:hover {
-    border-color: var(--ink);
-  }
-
-  .opt-btn.correct {
-    background: var(--success-bg);
-    border-color: var(--success-ink);
-    color: var(--success-ink);
-    font-weight: 600;
-  }
-
-  .opt-btn.wrong {
-    background: var(--danger-bg);
-    border-color: var(--danger-ink);
-    color: var(--danger-ink);
-  }
-
-  .q-explain {
-    font-size: 0.85rem;
-    padding: 0.5rem 0.7rem;
-    border-radius: 6px;
-    background: var(--warning-bg);
-    color: var(--warning-ink);
-  }
-
-  .q-explain.is-ok {
-    background: var(--success-bg);
-    color: var(--success-ink);
-  }
-
-  .notes-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
+    border: 1px solid #18181B;
+    display: inline-block;
   }
 </style>

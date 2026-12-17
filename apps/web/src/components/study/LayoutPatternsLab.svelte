@@ -2,7 +2,12 @@
   import gsap from 'gsap';
 
   type LabTab = 'box-model' | 'flexbox' | 'grid-patterns' | 'responsive' | 'hierarchy';
+  let { initialTab = 'box-model' }: { initialTab?: LabTab } = $props();
   let activeLab = $state<LabTab>('box-model');
+
+  $effect(() => {
+    activeLab = initialTab;
+  });
 
   // 1. Box Model state
   let bmMargin = $state(24);
