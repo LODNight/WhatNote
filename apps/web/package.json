@@ -12,10 +12,13 @@
   },
   "dependencies": {
     "@whatnote/shared": "workspace:*",
-    "dexie": "^4.0.11"
+    "dexie": "^4.0.11",
+    "gsap": "^3.15.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
+    "@types/three": "^0.187.0",
     "svelte": "^5.22.0",
     "svelte-check": "^4.1.4",
     "typescript": "^5.8.2",

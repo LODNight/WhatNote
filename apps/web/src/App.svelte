@@ -7,11 +7,15 @@
   import SettingsView from './components/SettingsView.svelte';
 
   type PersonalTab = 'hub' | 'today' | 'tasks' | 'goals' | 'expenses' | 'settings';
-  type Route = { area: 'launcher' } | { area: 'personal'; tab: PersonalTab };
+  type Route =
+    | { area: 'launcher' }
+    | { area: 'personal'; tab: PersonalTab }
+    | { area: 'study' };
 
   const localAvailable = isLocalMachine();
 
   function parseRoute(pathname: string): Route {
+    if (pathname.startsWith('/study')) return { area: 'study' };
     if (!pathname.startsWith('/personal')) return { area: 'launcher' };
     if (pathname.startsWith('/personal/today')) return { area: 'personal', tab: 'today' };
     if (pathname.startsWith('/personal/tasks')) return { area: 'personal', tab: 'tasks' };
@@ -39,7 +43,9 @@
   function navigate(next: Route) {
     route = next;
     let targetPath = '/';
-    if (next.area === 'personal') {
+    if (next.area === 'study') {
+      targetPath = '/study';
+    } else if (next.area === 'personal') {
       targetPath = next.tab === 'hub' ? '/personal' : `/personal/${next.tab}`;
     }
     if (typeof window !== 'undefined' && window.location.pathname !== targetPath) {
@@ -59,6 +65,10 @@
     if (typeof document === 'undefined') return;
     if (route.area === 'launcher') {
       document.title = 'WhatNote — Chọn khu vực';
+      return;
+    }
+    if (route.area === 'study') {
+      document.title = 'Study — Học thiết kế & Bố cục Web | WhatNote';
       return;
     }
     const titles: Record<PersonalTab, string> = {
@@ -117,7 +127,7 @@
     {/if}
 
     <div class="nav-actions">
-      {#if route.area === 'personal'}
+      {#if route.area === 'personal' || route.area === 'study'}
         <button type="button" class="wn-btn wn-btn-sm" onclick={() => navigate({ area: 'launcher' })}>
           ← Về Bảng Chọn
         </button>
@@ -183,7 +193,34 @@
         </p>
         <div class="card-cta">Mở khu vực cá nhân →</div>
       </button>
+
+      <button
+        type="button"
+        class="wn-sticky note-sky interactive launcher-card btn-reset"
+        onclick={() => navigate({ area: 'study' })}
+        data-testid="card-study"
+      >
+        <div class="card-top">
+          <span class="card-icon" aria-hidden="true">🧊</span>
+          <span class="wn-badge note-mint">Three.js & GSAP</span>
+        </div>
+        <h2>Học tập (Study)</h2>
+        <p>
+          Không gian học kiến thức Web trực quan: giải phẫu 3D cấu trúc trang web, phòng Lab bố cục tương tác & ghi chú.
+        </p>
+        <div class="card-cta">Vào góc học tập →</div>
+      </button>
     </section>
+  </main>
+{:else if route.area === 'study'}
+  <main class="wn-container wn-container-wide">
+    {#await import('./components/study/StudyView.svelte')}
+      <div class="wn-card" style="text-align: center; padding: 2.5rem;">
+        Đang tải không gian học tập 3D &amp; GSAP...
+      </div>
+    {:then mod}
+      <mod.default onNotify={notify} />
+    {/await}
   </main>
 {:else if route.tab === 'today'}
   <main class="wn-container">
@@ -272,7 +309,7 @@
   }
 
   .launcher-wrap {
-    max-width: 920px;
+    max-width: 1080px;
     padding-top: 2.5rem;
   }
 
