@@ -233,9 +233,14 @@ export async function listActiveGoals(): Promise<Goal[]> {
 export interface GoalInput {
   title: string;
   description?: string;
+  date?: string | null;
   deadline?: string | null;
   color?: StickyColor;
   steps?: GoalStep[];
+  posX?: number;
+  posY?: number;
+  rotation?: number;
+  zIndex?: number;
 }
 
 export async function createGoal(input: GoalInput): Promise<Goal> {
@@ -244,9 +249,14 @@ export async function createGoal(input: GoalInput): Promise<Goal> {
     id: makeUuid(),
     title: input.title.trim(),
     description: (input.description ?? '').trim(),
+    date: input.date ? input.date : null,
     deadline: input.deadline ? input.deadline : null,
     color: input.color ?? 'yellow',
     steps: input.steps ?? [],
+    posX: input.posX,
+    posY: input.posY,
+    rotation: input.rotation,
+    zIndex: input.zIndex,
     createdAt: ts,
     updatedAt: ts,
     deletedAt: null
@@ -265,6 +275,7 @@ export async function updateGoal(id: string, patch: Partial<GoalInput>): Promise
     ...patch,
     title: patch.title !== undefined ? patch.title.trim() : existing.title,
     description: patch.description !== undefined ? patch.description.trim() : existing.description,
+    date: patch.date !== undefined ? (patch.date || null) : (existing.date ?? null),
     deadline: patch.deadline !== undefined ? (patch.deadline || null) : existing.deadline,
     updatedAt: nowIso()
   });

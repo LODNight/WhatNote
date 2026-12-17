@@ -74,9 +74,14 @@ export type GoalStep = z.infer<typeof GoalStepSchema>;
 export const GoalSchema = BaseRecordSchema.extend({
   title: z.string().trim().min(1, 'Tên mục tiêu không được để trống').max(200),
   description: z.string().trim().max(500).default(''),
+  date: IsoDateSchema.nullable().optional().default(null),
   deadline: IsoDateSchema.nullable().default(null),
   color: StickyColorSchema.default('yellow'),
-  steps: z.array(GoalStepSchema).default([])
+  steps: z.array(GoalStepSchema).default([]),
+  posX: z.number().min(0).max(100).optional(),
+  posY: z.number().min(0).max(100).optional(),
+  rotation: z.number().min(-12).max(12).optional(),
+  zIndex: z.number().int().min(1).optional()
 });
 export type Goal = z.infer<typeof GoalSchema>;
 
