@@ -30,6 +30,32 @@
   let selectedDate = $state<string>(today);
   let dateMode = $state<'day' | 'all'>('day');
 
+  // Proportional board zoom (50% .. 160%), persisted in localStorage
+  const ZOOM_KEY = 'whatnote_pinboard_zoom';
+  const MIN_ZOOM = 0.5;
+  const MAX_ZOOM = 1.6;
+  const initialZoom = (() => {
+    if (typeof window === 'undefined') return 1;
+    const saved = Number(localStorage.getItem(ZOOM_KEY));
+    return Number.isFinite(saved) && saved >= MIN_ZOOM && saved <= MAX_ZOOM ? saved : 1;
+  })();
+  let zoom = $state<number>(initialZoom);
+
+  function setZoom(next: number) {
+    const clamped = Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next)) * 100) / 100;
+    zoom = clamped;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(ZOOM_KEY, String(clamped));
+    }
+  }
+
+  function handleBoardWheel(e: WheelEvent) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    setZoom(zoom + delta);
+  }
+
   // Board DOM ref & drag state (60fps live preview without hitting IndexedDB mid-drag)
   let boardEl = $state<HTMLElement | null>(null);
   let dragging = $state<{
@@ -375,6 +401,38 @@
       </div>
 
       <div class="board-actions">
+        <div class="zoom-controls" role="group" aria-label="Phóng to thu nhỏ bảng">
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            onclick={() => setZoom(zoom - 0.1)}
+            disabled={zoom <= MIN_ZOOM}
+            title="Thu nhỏ bảng (Ctrl + Cuộn xuống)"
+            data-testid="btn-zoom-out"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm font-mono zoom-label"
+            onclick={() => setZoom(1)}
+            title="Đặt lại 100%"
+            data-testid="btn-zoom-reset"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            onclick={() => setZoom(zoom + 0.1)}
+            disabled={zoom >= MAX_ZOOM}
+            title="Phóng to bảng (Ctrl + Cuộn lên)"
+            data-testid="btn-zoom-in"
+          >
+            +
+          </button>
+        </div>
+
         <button
           type="button"
           class="wn-btn wn-btn-sm"
@@ -405,12 +463,11 @@
     </div>
   </div>
 
-  <!-- Interactive Corkboard / Pinboard Surface -->
-  <section
-    bind:this={boardEl}
-    class="pinboard"
-    aria-label="Bảng dán giấy note mục tiêu"
-    data-testid="goals-pinboard"
+  <!-- Interactive Corkboard / Pinboard Viewport (outer frame never breaks layout) -->
+  <div
+    class="pinboard-viewport"
+    onwheel={handleBoardWheel}
+    data-testid="goals-pinboard-viewport"
   >
     {#if visibleGoals.length === 0}
       <div class="board-empty">
@@ -422,7 +479,14 @@
         </button>
       </div>
     {:else}
-      {#each visibleGoals as goal (goal.id)}
+      <div class="pinboard-sizer" style="--zoom: {zoom};">
+        <section
+          bind:this={boardEl}
+          class="pinboard-canvas"
+          aria-label="Bảng dán giấy note mục tiêu"
+          data-testid="goals-pinboard"
+        >
+          {#each visibleGoals as goal (goal.id)}
         {@const coords = getNoteCoords(goal)}
         {@const prog = calcGoalProgress(goal)}
         {@const isDragging = dragging?.id === goal.id}
@@ -526,8 +590,10 @@
           </div>
         </article>
       {/each}
+        </section>
+      </div>
     {/if}
-  </section>
+  </div>
 </div>
 
 <ModalDialog open={modalOpen} title="Dán note mục tiêu mới" onClose={closeModal}>
@@ -637,12 +703,23 @@
     padding: 0.34rem 0.6rem;
   }
 
-  /* Tactile Corkboard / Pinboard Surface */
-  .pinboard {
+  .zoom-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .zoom-label {
+    min-width: 56px;
+    text-align: center;
+  }
+
+  /* Tactile Corkboard / Pinboard Viewport with Proportional Zoom */
+  .pinboard-viewport {
     position: relative;
     width: 100%;
-    min-height: 640px;
-    height: clamp(620px, 74vh, 860px);
+    min-height: 620px;
+    height: clamp(620px, 74vh, 840px);
     background-color: #F6F1E7;
     background-image:
       radial-gradient(rgba(120, 95, 65, 0.22) 1.2px, transparent 1.2px),
@@ -651,8 +728,28 @@
     border: 2px solid var(--ink);
     border-radius: var(--radius-sketch);
     box-shadow: inset 0 0 0 6px #E6DAC7, 4px 4px 0px #18181B;
-    overflow: hidden;
+    overflow: auto;
     user-select: none;
+  }
+
+  .pinboard-sizer {
+    --base-w: 1220px;
+    --base-h: 700px;
+    position: relative;
+    width: calc(var(--base-w) * var(--zoom, 1));
+    height: calc(var(--base-h) * var(--zoom, 1));
+    min-width: 100%;
+    min-height: 100%;
+  }
+
+  .pinboard-canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: var(--base-w);
+    height: var(--base-h);
+    transform: scale(var(--zoom, 1));
+    transform-origin: 0 0;
   }
 
   .board-empty {
@@ -902,8 +999,8 @@
   }
 
   @media (max-width: 640px) {
-    .pinboard {
-      min-height: 540px;
+    .pinboard-viewport {
+      min-height: 520px;
       height: 70vh;
     }
 
