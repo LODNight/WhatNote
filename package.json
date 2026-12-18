@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "WhatNote — Hệ thống quản lý cá nhân & lớp học (Web trước, app sau)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LODNight/WhatNote.git"
+  },
+  "homepage": "https://github.com/LODNight/WhatNote#readme",
   "packageManager": "pnpm@12.6.0",
   "scripts": {
     "start": "node legacy/server.js",

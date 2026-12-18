@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import {
+    formatTaskTimeRange,
     getTodayIso,
     type Recurrence,
+    type StickyColor,
     type Task,
     type TaskPriority
   } from '@whatnote/shared';
@@ -14,6 +16,7 @@
     updateTask
   } from '../lib/db';
   import {
+    GcalApiError,
     createEvent,
     deleteEvent,
     formatEventTimeRange,
@@ -23,11 +26,12 @@
     getStoredToken,
     listAllCalendarsEvents,
     listCalendars,
-    listEvents,
     requestGoogleCalendarAccess,
     revokeGoogleAccess,
     saveClientId,
     updateEvent,
+    updateTaskEvent,
+    upsertTaskEvent,
     wasEverConnected,
     type GcalCalendarItem,
     type GcalEventItem,
@@ -37,13 +41,20 @@
     WEEKDAY_LABELS,
     buildMonthGrid,
     clearGcalCaches,
+    enqueuePendingGcalDelete,
     formatMonthLabel,
     getCachedCalendars,
     getCachedMonthEntry,
+    getGcalEventColorOverrides,
     getMonthFetchBounds,
+    getPendingGcalDeletes,
+    removeCachedEventById,
+    removePendingGcalDelete,
     saveCachedCalendars,
     saveCachedMonthEvents,
-    toMonthKey
+    setGcalEventColorOverride,
+    toMonthKey,
+    upsertCachedEventForDate
   } from '../lib/calendar-grid';
   import ModalDialog from './ModalDialog.svelte';
 
@@ -80,6 +91,25 @@
 
   const ALL_CALENDARS_ID = '__all__';
   const ONLY_TASKS_ID = '__tasks_only__';
+  const TASK_SYNC_PREF_KEY = 'whatnote_task_sync_gcal_pref';
+
+  function getSavedSyncPref(): boolean {
+    if (typeof window === 'undefined') return true;
+    try {
+      return localStorage.getItem(TASK_SYNC_PREF_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  }
+
+  function saveSyncPref(enabled: boolean): void {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(TASK_SYNC_PREF_KEY, enabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }
 
   let calendars = $state<GcalCalendarItem[]>(getCachedCalendars());
   // Default filter = show ALL (all Google Calendars + all WhatNote tasks)
@@ -99,12 +129,28 @@
   let modalKind = $state<'task' | 'event'>('task');
 
   let editingTaskId = $state<string | null>(null);
+  let editingTaskGcalEventId = $state<string | null>(null);
+  let editingTaskGcalCalendarId = $state<string | null>(null);
+  let editingTaskOriginalDate = $state<string | null>(null);
   let taskTitle = $state('');
   let taskDate = $state(today);
+  let taskStartTime = $state('');
+  let taskEndTime = $state('');
   let taskRecurrence = $state<Recurrence>('none');
   let taskPriority = $state<TaskPriority>('normal');
+  let taskColor = $state<StickyColor | null>(null);
   let taskNote = $state('');
-  let alsoSyncToGcal = $state(false);
+  let alsoSyncToGcal = $state(getSavedSyncPref());
+
+  const taskColorOptions: Array<{ key: StickyColor | null; label: string; bg: string; border: string }> = [
+    { key: null, label: 'Mặc định (theo ưu tiên)', bg: 'linear-gradient(135deg, #DCFCE7 50%, #FFE4E6 50%)', border: '#18181B' },
+    { key: 'yellow', label: 'Vàng note', bg: '#FEF9C3', border: '#EAB308' },
+    { key: 'mint', label: 'Xanh lá', bg: '#DCFCE7', border: '#22C55E' },
+    { key: 'sky', label: 'Xanh dương', bg: '#E0F2FE', border: '#0EA5E9' },
+    { key: 'lavender', label: 'Tím pastel', bg: '#F3E8FF', border: '#A855F7' },
+    { key: 'peach', label: 'Cam đào', bg: '#FFEDD5', border: '#F97316' },
+    { key: 'rose', label: 'Hồng phấn', bg: '#FFE4E6', border: '#F43F5E' }
+  ];
 
   let editingEventId = $state<string | null>(null);
   let evSummary = $state('');
@@ -114,6 +160,14 @@
   let evEndTime = $state('10:00');
   let evLocation = $state('');
   let evDescription = $state('');
+  let evColor = $state<StickyColor | null>(null);
+
+  // Local-only color overrides for Google Calendar events (never pushed to Google)
+  let gcalColorOverrides = $state<Record<string, StickyColor>>(getGcalEventColorOverrides());
+
+  function updateGcalEventLocalColor(eventId: string, color: StickyColor | null) {
+    gcalColorOverrides = setGcalEventColorOverride(eventId, color);
+  }
 
   let formError = $state('');
   let submitting = $state(false);
@@ -139,9 +193,15 @@
     calendars.filter((c) => c.accessRole === 'owner' || c.accessRole === 'writer' || c.primary)
   );
 
+  const linkedGcalEventIds = $derived(
+    new Set(tasks.map((t) => t.gcalEventId).filter((id): id is string => Boolean(id)))
+  );
+
   const filteredGcalEvents = $derived.by(() => {
     if (selectedFilter === ONLY_TASKS_ID) return [];
-    if (selectedFilter === ALL_CALENDARS_ID) return gcalEvents;
+    if (selectedFilter === ALL_CALENDARS_ID) {
+      return gcalEvents.filter((ev) => !linkedGcalEventIds.has(ev.id));
+    }
     return gcalEvents.filter((ev) => (ev._calendarId || 'primary') === selectedFilter);
   });
 
@@ -157,6 +217,15 @@
       const arr = map.get(t.date);
       if (arr) arr.push(t);
       else map.set(t.date, [t]);
+    }
+    for (const arr of map.values()) {
+      arr.sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        if (a.startTime && b.startTime) return a.startTime.localeCompare(b.startTime);
+        if (a.startTime) return -1;
+        if (b.startTime) return 1;
+        return 0;
+      });
     }
     return map;
   });
@@ -179,6 +248,10 @@
     return gcalEvents.find((e) => e.id === d.eventId) ?? null;
   });
 
+  const activeEvCustomColor = $derived(
+    activeEventDetail ? (gcalColorOverrides[activeEventDetail.id] ?? null) : null
+  );
+
   const activeTaskDetail = $derived.by(() => {
     const d = detail;
     if (!d || d.type !== 'task') return null;
@@ -190,6 +263,91 @@
 
   async function loadLocalTasks() {
     tasks = await listActiveTasks();
+  }
+
+  async function flushPendingGcalDeletes(accessToken: string): Promise<number> {
+    const pending = getPendingGcalDeletes();
+    if (pending.length === 0) return 0;
+
+    let deletedCount = 0;
+    for (const item of pending) {
+      try {
+        await deleteEvent(accessToken, item.calendarId, item.eventId);
+        removePendingGcalDelete(item.calendarId, item.eventId);
+        removeCachedEventById(ALL_CALENDARS_ID, item.eventId);
+        gcalEvents = gcalEvents.filter((ev) => ev.id !== item.eventId);
+        deletedCount += 1;
+      } catch (err) {
+        if (err instanceof GcalApiError && (err.status === 404 || err.status === 410)) {
+          removePendingGcalDelete(item.calendarId, item.eventId);
+          removeCachedEventById(ALL_CALENDARS_ID, item.eventId);
+          gcalEvents = gcalEvents.filter((ev) => ev.id !== item.eventId);
+          deletedCount += 1;
+        } else if (err instanceof GcalApiError && err.status === 401) {
+          tokenState = null;
+          break;
+        }
+      }
+    }
+    return deletedCount;
+  }
+
+  async function runWithGcalToken<T>(operation: (accessToken: string) => Promise<T>): Promise<T> {
+    if (!tokenState?.accessToken) {
+      throw new GcalApiError('Chưa kết nối Google Calendar.', 401);
+    }
+    try {
+      return await operation(tokenState.accessToken);
+    } catch (err) {
+      if (err instanceof GcalApiError && err.status === 401) {
+        tokenState = null;
+        const trimmedClientId = clientId.trim();
+        if (trimmedClientId && hadPreviousSession) {
+          try {
+            const refreshed = await requestGoogleCalendarAccess(trimmedClientId, '');
+            tokenState = refreshed;
+            return await operation(refreshed.accessToken);
+          } catch {
+            throw err;
+          }
+        }
+      }
+      throw err;
+    }
+  }
+
+  function enrichGcalEvent(ev: GcalEventItem, calId: string): GcalEventItem {
+    const cal = calendars.find((c) => c.id === calId) ?? calendars.find((c) => c.primary);
+    return {
+      ...ev,
+      _calendarId: calId,
+      _calendarName: cal?.summary || 'Lịch chính',
+      _calendarColor: cal?.backgroundColor || '#0B8043',
+      _accessRole: cal?.accessRole || 'owner'
+    };
+  }
+
+  function syncInMemoryGcalEvent(enriched: GcalEventItem, previousDateIso?: string | null) {
+    upsertCachedEventForDate(ALL_CALENDARS_ID, enriched, previousDateIso);
+    const evDateKey = getEventDateKey(enriched);
+    const evMonthKey = evDateKey ? evDateKey.slice(0, 7) : '';
+    const existsInCurrent = gcalEvents.some((item) => item.id === enriched.id);
+    if (evMonthKey === monthKey) {
+      gcalEvents = existsInCurrent
+        ? gcalEvents.map((item) => (item.id === enriched.id ? enriched : item))
+        : [...gcalEvents, enriched];
+    } else if (existsInCurrent) {
+      gcalEvents = gcalEvents.filter((item) => item.id !== enriched.id);
+    }
+  }
+
+  function getCalendarLabelById(calId: string | null): string {
+    if (!calId || calId === 'primary') {
+      const primary = calendars.find((c) => c.primary);
+      return primary ? `★ ${primary.summary}` : 'Lịch chính (Google Calendar)';
+    }
+    const found = calendars.find((c) => c.id === calId);
+    return found ? (found.primary ? `★ ${found.summary}` : found.summary) : calId;
   }
 
   async function syncGoogleMonth(
@@ -243,6 +401,19 @@
 
   $effect(() => {
     void loadLocalTasks();
+  });
+
+  // Flush any queued offline Google Calendar deletions whenever an active token is present
+  $effect(() => {
+    const tok = tokenState?.accessToken;
+    if (!tok) return;
+    untrack(() => {
+      void flushPendingGcalDeletes(tok).then((count) => {
+        if (count > 0) {
+          onNotify?.(`Đã tự động dọn ${count} sự kiện đã xóa trước đó trên Google Calendar.`);
+        }
+      });
+    });
   });
 
   // Cache-first, fetch-once per month across ALL calendars:
@@ -396,12 +567,18 @@
   // --- Modal Helpers ---
   function resetForms(defaultDate: string) {
     editingTaskId = null;
+    editingTaskGcalEventId = null;
+    editingTaskGcalCalendarId = null;
+    editingTaskOriginalDate = null;
     taskTitle = '';
     taskDate = defaultDate;
+    taskStartTime = '';
+    taskEndTime = '';
     taskRecurrence = 'none';
     taskPriority = 'normal';
+    taskColor = null;
     taskNote = '';
-    alsoSyncToGcal = false;
+    alsoSyncToGcal = getSavedSyncPref();
 
     editingEventId = null;
     evSummary = '';
@@ -411,6 +588,7 @@
     evEndTime = '10:00';
     evLocation = '';
     evDescription = '';
+    evColor = null;
 
     formError = '';
   }
@@ -425,10 +603,17 @@
     resetForms(task.date);
     modalKind = 'task';
     editingTaskId = task.id;
+    editingTaskGcalEventId = task.gcalEventId ?? null;
+    editingTaskGcalCalendarId = task.gcalCalendarId ?? null;
+    editingTaskOriginalDate = task.date;
+    alsoSyncToGcal = false;
     taskTitle = task.title;
     taskDate = task.date;
+    taskStartTime = task.startTime ?? '';
+    taskEndTime = task.endTime ?? '';
     taskRecurrence = task.recurrence;
     taskPriority = task.priority;
+    taskColor = task.color ?? null;
     taskNote = task.note;
     modalOpen = true;
   }
@@ -442,6 +627,7 @@
     evDate = dateKey;
     evLocation = ev.location ?? '';
     evDescription = ev.description ?? '';
+    evColor = gcalColorOverrides[ev.id] ?? null;
 
     if (ev.start?.date) {
       evAllDay = true;
@@ -467,49 +653,88 @@
       formError = 'Vui lòng nhập tên công việc.';
       return;
     }
+    const startT = taskStartTime.trim() || null;
+    const endT = taskEndTime.trim() || null;
+    if (endT && !startT) {
+      formError = 'Vui lòng chọn giờ bắt đầu trước.';
+      return;
+    }
+    if (startT && endT && endT <= startT) {
+      formError = 'Giờ kết thúc phải sau giờ bắt đầu.';
+      return;
+    }
     submitting = true;
     try {
-      if (editingTaskId) {
-        await updateTask(editingTaskId, {
-          title: taskTitle,
-          date: taskDate,
-          recurrence: taskRecurrence,
-          priority: taskPriority,
-          note: taskNote
-        });
-        onNotify?.('Đã cập nhật công việc.');
-      } else {
-        await createTask({
-          title: taskTitle,
-          date: taskDate,
-          recurrence: taskRecurrence,
-          priority: taskPriority,
-          note: taskNote
-        });
+      let savedTask: Task;
+      const isEditing = Boolean(editingTaskId);
 
-        if (alsoSyncToGcal && tokenState?.accessToken) {
-          const targetCal = calendars.find((c) => c.id === createTargetCalendarId) ?? calendars.find((c) => c.primary);
-          const calId = targetCal?.id || 'primary';
-          const createdEv = await createEvent(tokenState.accessToken, calId, {
-            summary: taskTitle,
-            date: taskDate,
-            allDay: true,
-            description: taskNote
-          });
-          const enriched: GcalEventItem = {
-            ...createdEv,
-            _calendarId: calId,
-            _calendarName: targetCal?.summary || 'Lịch chính',
-            _calendarColor: targetCal?.backgroundColor || '#0B8043',
-            _accessRole: targetCal?.accessRole || 'owner'
-          };
-          gcalEvents = [...gcalEvents, enriched];
-          saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
-          onNotify?.('Đã thêm việc và đồng bộ lên Google Calendar.');
-        } else {
-          onNotify?.('Đã thêm công việc mới.');
-        }
+      if (editingTaskId) {
+        savedTask = await updateTask(editingTaskId, {
+          title: taskTitle,
+          date: taskDate,
+          startTime: startT,
+          endTime: endT,
+          recurrence: taskRecurrence,
+          priority: taskPriority,
+          color: taskColor,
+          note: taskNote
+        });
+      } else {
+        savedTask = await createTask({
+          title: taskTitle,
+          date: taskDate,
+          startTime: startT,
+          endTime: endT,
+          recurrence: taskRecurrence,
+          priority: taskPriority,
+          color: taskColor,
+          note: taskNote
+        });
       }
+
+      // Sync 1-way (WhatNote -> Google Calendar) after local IndexedDB save succeeds
+      if (isEditing && editingTaskGcalEventId) {
+        const linkedCalId = editingTaskGcalCalendarId || 'primary';
+        if (tokenState?.accessToken) {
+          try {
+            const updatedEv = await runWithGcalToken((tok) =>
+              updateTaskEvent(tok, linkedCalId, editingTaskGcalEventId!, savedTask)
+            );
+            const enriched = enrichGcalEvent(updatedEv, linkedCalId);
+            syncInMemoryGcalEvent(enriched, editingTaskOriginalDate);
+            onNotify?.('Đã cập nhật việc & đồng bộ sang Google Calendar.');
+          } catch (gcalErr) {
+            if (gcalErr instanceof GcalApiError && (gcalErr.status === 404 || gcalErr.status === 410)) {
+              await updateTask(savedTask.id, { gcalEventId: null, gcalCalendarId: null });
+              removeCachedEventById(ALL_CALENDARS_ID, editingTaskGcalEventId, editingTaskOriginalDate);
+              gcalEvents = gcalEvents.filter((item) => item.id !== editingTaskGcalEventId);
+              onNotify?.('Đã lưu trên WhatNote. Sự kiện không còn trên Google Calendar nên đã gỡ liên kết.');
+            } else {
+              onNotify?.('Đã lưu trên WhatNote, nhưng chưa đồng bộ được Google Calendar (vui lòng kết nối lại).');
+            }
+          }
+        } else {
+          onNotify?.('Đã cập nhật trên WhatNote (chưa kết nối Google nên chưa đẩy lên Google Calendar).');
+        }
+      } else if (alsoSyncToGcal && tokenState?.accessToken) {
+        const targetCal =
+          calendars.find((c) => c.id === createTargetCalendarId) ?? calendars.find((c) => c.primary);
+        const calId = targetCal?.id || 'primary';
+        try {
+          const createdEv = await runWithGcalToken((tok) => upsertTaskEvent(tok, calId, savedTask));
+          await updateTask(savedTask.id, { gcalEventId: createdEv.id, gcalCalendarId: calId });
+          const enriched = enrichGcalEvent(createdEv, calId);
+          syncInMemoryGcalEvent(enriched);
+          onNotify?.(
+            isEditing ? 'Đã lưu việc & đẩy lên Google Calendar.' : 'Đã thêm việc & đồng bộ lên Google Calendar.'
+          );
+        } catch {
+          onNotify?.('Đã lưu trên WhatNote, nhưng chưa đồng bộ được Google Calendar (vui lòng kết nối lại).');
+        }
+      } else {
+        onNotify?.(isEditing ? 'Đã cập nhật công việc.' : 'Đã thêm công việc mới.');
+      }
+
       selectedDate = taskDate;
       closeModal();
       await loadLocalTasks();
@@ -556,6 +781,7 @@
         };
         gcalEvents = gcalEvents.map((item) => (item.id === updated.id ? enriched : item));
         saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
+        updateGcalEventLocalColor(updated.id, evColor);
         onNotify?.('Đã cập nhật sự kiện trên Google Calendar.');
       } else {
         const targetCal =
@@ -572,6 +798,9 @@
         };
         gcalEvents = [...gcalEvents, enriched];
         saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
+        if (evColor) {
+          updateGcalEventLocalColor(created.id, evColor);
+        }
         onNotify?.('Đã tạo sự kiện & đồng bộ lên Google Calendar.');
       }
       selectedDate = evDate;
@@ -585,6 +814,19 @@
 
   async function handleToggleTask(task: Task) {
     const res = await toggleTaskCompleted(task.id);
+    if (res.spawnedNext && task.gcalEventId && tokenState?.accessToken) {
+      const calId = task.gcalCalendarId || 'primary';
+      try {
+        const createdEv = await runWithGcalToken((tok) =>
+          upsertTaskEvent(tok, calId, res.spawnedNext!)
+        );
+        await updateTask(res.spawnedNext.id, { gcalEventId: createdEv.id, gcalCalendarId: calId });
+        const enriched = enrichGcalEvent(createdEv, calId);
+        syncInMemoryGcalEvent(enriched);
+      } catch {
+        // Keep local recurrence even if Google sync fails
+      }
+    }
     await loadLocalTasks();
     if (res.spawnedNext) {
       onNotify?.(`Đã xong! Tự tạo lịch lặp tiếp theo vào ${res.spawnedNext.date}.`);
@@ -594,6 +836,37 @@
   async function handleDeleteTask(task: Task) {
     await softDeleteTask(task.id);
     if (detail?.type === 'task' && detail.taskId === task.id) detail = null;
+
+    if (task.gcalEventId) {
+      const calId = task.gcalCalendarId || 'primary';
+      removeCachedEventById(ALL_CALENDARS_ID, task.gcalEventId, task.date);
+      gcalEvents = gcalEvents.filter((item) => item.id !== task.gcalEventId);
+
+      if (tokenState?.accessToken) {
+        try {
+          await runWithGcalToken((tok) => deleteEvent(tok, calId, task.gcalEventId!));
+          await loadLocalTasks();
+          onNotify?.(`Đã xóa việc "${task.title}" trên WhatNote & Google Calendar.`);
+          return;
+        } catch (err) {
+          if (err instanceof GcalApiError && (err.status === 404 || err.status === 410)) {
+            await loadLocalTasks();
+            onNotify?.(`Đã xóa việc "${task.title}".`);
+            return;
+          }
+          enqueuePendingGcalDelete(calId, task.gcalEventId);
+          await loadLocalTasks();
+          onNotify?.(`Đã xóa "${task.title}" trên WhatNote; sẽ tự xóa trên Google Calendar khi kết nối lại.`);
+          return;
+        }
+      } else {
+        enqueuePendingGcalDelete(calId, task.gcalEventId);
+        await loadLocalTasks();
+        onNotify?.(`Đã xóa "${task.title}" trên WhatNote; sẽ tự xóa trên Google Calendar khi kết nối lại.`);
+        return;
+      }
+    }
+
     await loadLocalTasks();
     onNotify?.(`Đã xóa việc "${task.title}".`);
   }
@@ -605,6 +878,7 @@
       await deleteEvent(tokenState.accessToken, calId, ev.id);
       gcalEvents = gcalEvents.filter((item) => item.id !== ev.id);
       saveCachedMonthEvents(ALL_CALENDARS_ID, monthKey, gcalEvents);
+      updateGcalEventLocalColor(ev.id, null);
       if (detail?.type === 'event' && detail.eventId === ev.id) detail = null;
       onNotify?.(`Đã xóa sự kiện "${ev.summary || '(Không tiêu đề)'}" trên Google Calendar.`);
     } catch (err) {
@@ -758,9 +1032,10 @@
           <!-- Desktop: Crisp colored event & task bars -->
           <div class="cell-items">
             {#each dayEvs.slice(0, 4) as ev (ev.id)}
+              {@const evCustomColor = gcalColorOverrides[ev.id]}
               <button
                 type="button"
-                class="cell-item item-gcal-chip"
+                class="cell-item item-gcal-chip {evCustomColor ? `task-color-${evCustomColor}` : ''}"
                 class:active-chip={detail?.type === 'event' && detail.eventId === ev.id}
                 style="--ev-color: {ev._calendarColor || '#0B8043'};"
                 onclick={(e) => openEventDetail(cell.dateIso, ev.id, e)}
@@ -775,13 +1050,19 @@
             {#each dayTasks.slice(0, Math.max(0, 4 - Math.min(3, dayEvs.length))) as t (t.id)}
               <button
                 type="button"
-                class="cell-item item-task-chip prio-{t.priority}"
+                class="cell-item item-task-chip prio-{t.priority} {t.color ? `task-color-${t.color}` : ''}"
                 class:done={t.completed}
                 class:active-chip={detail?.type === 'task' && detail.taskId === t.id}
                 onclick={(e) => openTaskDetail(cell.dateIso, t.id, e)}
                 data-testid="calendar-task-chip"
               >
+                {#if t.startTime}
+                  <span class="chip-time font-mono">{t.startTime}</span>
+                {/if}
                 <span class="chip-title">{t.title}</span>
+                {#if t.gcalEventId}
+                  <span class="chip-gcal-dot" title="Đã đồng bộ 1 chiều lên Google Calendar" aria-label="Đã đồng bộ Google Calendar">G</span>
+                {/if}
               </button>
             {/each}
             {#if totalItems > 4}
@@ -822,7 +1103,17 @@
       aria-label="Chi tiết"
     >
       <!-- Top Action Bar -->
-      <div class="pop-header {detail.type === 'event' ? 'pop-banner-gcal' : detail.type === 'task' ? 'pop-banner-task' : 'pop-banner-day'}">
+      <div
+        class="pop-header {detail.type === 'event'
+          ? activeEvCustomColor
+            ? `pop-banner-gcal pop-banner-pastel task-color-${activeEvCustomColor}`
+            : 'pop-banner-gcal'
+          : detail.type === 'task'
+            ? activeTaskDetail?.color
+              ? `pop-banner-task pop-banner-pastel task-color-${activeTaskDetail.color}`
+              : 'pop-banner-task'
+            : 'pop-banner-day'}"
+      >
         <div class="pop-header-actions">
           {#if detail.type === 'event' && activeEventDetail}
             {#if tokenState && (activeEventDetail._accessRole === 'owner' || activeEventDetail._accessRole === 'writer' || !activeEventDetail._accessRole)}
@@ -925,6 +1216,33 @@
             </div>
           </div>
 
+          <div class="pop-info-row">
+            <span class="pop-info-icon" aria-hidden="true">🎨</span>
+            <div class="pop-info-text">
+              <div class="color-swatch-row compact-swatches" role="radiogroup" aria-label="Đổi màu thẻ trên WhatNote">
+                {#each taskColorOptions as opt}
+                  {@const isSelected = (gcalColorOverrides[activeEventDetail.id] ?? null) === opt.key}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    class="color-swatch-btn color-swatch-sm"
+                    class:selected={isSelected}
+                    style="--sw-bg: {opt.key === null ? (activeEventDetail._calendarColor || '#0B8043') : opt.bg}; --sw-border: {opt.key === null ? '#18181B' : opt.border};"
+                    title={opt.key === null ? 'Mặc định theo lịch Google' : opt.label}
+                    aria-label={opt.key === null ? 'Mặc định theo lịch Google' : opt.label}
+                    onclick={() => activeEventDetail && updateGcalEventLocalColor(activeEventDetail.id, opt.key)}
+                  >
+                    {#if isSelected}✓{/if}
+                  </button>
+                {/each}
+              </div>
+              <div class="gcal-sync-hint" style="margin-top: 0.2rem;">
+                Màu hiển thị riêng trên WhatNote (không đổi màu bên Google).
+              </div>
+            </div>
+          </div>
+
           <div class="pop-footer-link">
             <button
               type="button"
@@ -935,6 +1253,7 @@
             </button>
           </div>
         {:else if detail.type === 'task' && activeTaskDetail}
+          {@const taskTimeRange = formatTaskTimeRange(activeTaskDetail)}
           <div class="pop-title-row">
             <input
               type="checkbox"
@@ -947,7 +1266,9 @@
               <h3 class="pop-title" class:done-text={activeTaskDetail.completed}>
                 {activeTaskDetail.title}
               </h3>
-              <div class="pop-subtitle">{formatVietnameseDate(detail.dateIso)}</div>
+              <div class="pop-subtitle">
+                {formatVietnameseDate(detail.dateIso)}{#if taskTimeRange} · <span class="font-mono">{taskTimeRange}</span>{/if}
+              </div>
             </div>
           </div>
 
@@ -970,7 +1291,13 @@
 
           <div class="pop-info-row">
             <span class="pop-info-icon" aria-hidden="true">✓</span>
-            <div class="pop-info-text">Việc cá nhân WhatNote</div>
+            <div class="pop-info-text">
+              {#if activeTaskDetail.gcalEventId}
+                Việc WhatNote · <span class="wn-badge note-sky">GCal (1 chiều)</span>
+              {:else}
+                Việc cá nhân WhatNote
+              {/if}
+            </div>
           </div>
 
           <div class="pop-footer-link">
@@ -1038,6 +1365,7 @@
                 </button>
               {/each}
               {#each detailDayTasks as task (task.id)}
+                {@const taskTimeRange = formatTaskTimeRange(task)}
                 <button
                   type="button"
                   class="pop-list-item"
@@ -1047,6 +1375,9 @@
                     (detail = { type: 'task', dateIso: detail.dateIso, taskId: task.id, x: detail.x, y: detail.y })}
                 >
                   <span class="wn-badge note-mint">{task.completed ? '✓' : '○'}</span>
+                  {#if taskTimeRange}
+                    <span class="wn-badge note-yellow font-mono">{taskTimeRange}</span>
+                  {/if}
                   <span class="pop-list-title">{task.title}</span>
                 </button>
               {/each}
@@ -1128,6 +1459,29 @@
         </div>
       </div>
 
+      <div class="field-row">
+        <div class="field">
+          <label class="wn-label" for="taskStartTime">Giờ bắt đầu (tùy chọn)</label>
+          <input
+            id="taskStartTime"
+            type="time"
+            class="wn-input font-mono"
+            bind:value={taskStartTime}
+            data-testid="input-task-start-time"
+          />
+        </div>
+        <div class="field">
+          <label class="wn-label" for="taskEndTime">Giờ kết thúc (tùy chọn)</label>
+          <input
+            id="taskEndTime"
+            type="time"
+            class="wn-input font-mono"
+            bind:value={taskEndTime}
+            data-testid="input-task-end-time"
+          />
+        </div>
+      </div>
+
       <div class="field">
         <label class="wn-label" for="taskRecurrence">Lặp lại</label>
         <select id="taskRecurrence" class="wn-select" bind:value={taskRecurrence}>
@@ -1136,6 +1490,30 @@
           <option value="weekly">Hằng tuần</option>
           <option value="monthly">Hằng tháng</option>
         </select>
+      </div>
+
+      <div class="field">
+        <span class="wn-label">Màu thẻ trên lịch</span>
+        <div class="color-swatch-row" role="radiogroup" aria-label="Chọn màu thẻ việc">
+          {#each taskColorOptions as opt}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={taskColor === opt.key}
+              class="color-swatch-btn"
+              class:selected={taskColor === opt.key}
+              style="--sw-bg: {opt.bg}; --sw-border: {opt.border};"
+              title={opt.label}
+              aria-label={opt.label}
+              onclick={() => (taskColor = opt.key)}
+            >
+              {#if taskColor === opt.key}✓{/if}
+            </button>
+          {/each}
+        </div>
+        <div class="gcal-sync-hint" style="margin-top: 0.25rem;">
+          Chỉ đổi màu hiển thị trong WhatNote, không ảnh hưởng màu bên Google Calendar.
+        </div>
       </div>
 
       <div class="field">
@@ -1149,11 +1527,61 @@
         ></textarea>
       </div>
 
-      {#if !editingTaskId && tokenState}
-        <label class="sync-checkbox">
-          <input type="checkbox" bind:checked={alsoSyncToGcal} />
-          <span>Đồng bộ thêm sự kiện sang Google Calendar</span>
-        </label>
+      {#if tokenState}
+        {#if editingTaskId && editingTaskGcalEventId}
+          <div class="gcal-link-box">
+            <div class="gcal-link-title">
+              📅 Đang liên kết Google Calendar: <strong>{getCalendarLabelById(editingTaskGcalCalendarId)}</strong>
+            </div>
+            <div class="gcal-sync-hint">
+              Đồng bộ 1 chiều (WhatNote → Google): lưu hoặc xóa ở đây sẽ tự cập nhật Google Calendar; tick hoàn thành chỉ lưu ở WhatNote.
+            </div>
+          </div>
+        {:else}
+          <div class="gcal-sync-block">
+            <label class="sync-checkbox">
+              <input
+                type="checkbox"
+                bind:checked={alsoSyncToGcal}
+                onchange={() => {
+                  if (!editingTaskId) saveSyncPref(alsoSyncToGcal);
+                }}
+              />
+              <span>{editingTaskId ? 'Đẩy thêm lên Google Calendar' : 'Đồng bộ lên Google Calendar'}</span>
+            </label>
+            {#if alsoSyncToGcal}
+              <div class="gcal-sync-hint">
+                Ghi chú cũng sẽ được đẩy sang Google Calendar (đồng bộ 1 chiều WhatNote → Google).
+              </div>
+              {#if writableCalendars.length > 1}
+                <div class="field" style="margin-top: 0.45rem;">
+                  <label class="wn-label" for="taskTargetCal">Lịch Google đích</label>
+                  <select id="taskTargetCal" class="wn-select" bind:value={createTargetCalendarId}>
+                    {#each writableCalendars as cal}
+                      <option value={cal.id}>{cal.primary ? `★ ${cal.summary}` : cal.summary}</option>
+                    {/each}
+                  </select>
+                </div>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+      {:else}
+        <div class="gcal-reconnect-row">
+          <span class="gcal-sync-hint">
+            {editingTaskGcalEventId
+              ? 'Phiên Google đã hết hạn — kết nối lại để đẩy thay đổi sang Google Calendar.'
+              : 'Chưa kết nối Google Calendar (việc vẫn sẽ lưu an toàn trên WhatNote).'}
+          </span>
+          <button
+            type="button"
+            class="wn-btn wn-btn-sm"
+            onclick={() => handleConnectGoogle(hadPreviousSession ? '' : undefined)}
+            disabled={connecting}
+          >
+            {connecting ? 'Đang kết nối...' : hadPreviousSession ? '↻ Kết nối lại Google' : '🔐 Kết nối Google'}
+          </button>
+        </div>
       {/if}
 
       {#if formError}
@@ -1238,6 +1666,30 @@
       <div class="field">
         <label class="wn-label" for="evDesc">Mô tả</label>
         <textarea id="evDesc" rows="2" class="wn-textarea" placeholder="Ghi chú sự kiện..." bind:value={evDescription}></textarea>
+      </div>
+
+      <div class="field">
+        <span class="wn-label">Màu thẻ trên WhatNote</span>
+        <div class="color-swatch-row" role="radiogroup" aria-label="Chọn màu thẻ sự kiện trên WhatNote">
+          {#each taskColorOptions as opt}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={evColor === opt.key}
+              class="color-swatch-btn"
+              class:selected={evColor === opt.key}
+              style="--sw-bg: {opt.bg}; --sw-border: {opt.border};"
+              title={opt.key === null ? 'Mặc định theo lịch Google' : opt.label}
+              aria-label={opt.key === null ? 'Mặc định theo lịch Google' : opt.label}
+              onclick={() => (evColor = opt.key)}
+            >
+              {#if evColor === opt.key}✓{/if}
+            </button>
+          {/each}
+        </div>
+        <div class="gcal-sync-hint" style="margin-top: 0.25rem;">
+          Chỉ đổi màu hiển thị trong WhatNote, không ảnh hưởng màu bên Google Calendar.
+        </div>
       </div>
 
       {#if formError}
@@ -1403,7 +1855,8 @@
     padding: 0;
   }
 
-  .pop-banner-day .pop-icon-btn {
+  .pop-banner-day .pop-icon-btn,
+  .pop-banner-pastel .pop-icon-btn {
     background: rgba(255, 255, 255, 0.85);
     color: var(--ink);
     border-color: var(--ink);
@@ -1413,7 +1866,8 @@
     background: rgba(24, 24, 27, 0.62);
   }
 
-  .pop-banner-day .pop-icon-btn:hover {
+  .pop-banner-day .pop-icon-btn:hover,
+  .pop-banner-pastel .pop-icon-btn:hover {
     background: #FFFFFF;
   }
 
@@ -1711,6 +2165,52 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
     word-break: break-word;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chip-gcal-dot {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 800;
+    line-height: 1;
+    padding: 0.12rem 0.24rem;
+    border-radius: 4px;
+    background: #E0F2FE;
+    color: #0369A1;
+    border: 1px solid #7DD3FC;
+    margin-top: 0.08rem;
+  }
+
+  .gcal-sync-block,
+  .gcal-link-box,
+  .gcal-reconnect-row {
+    margin: 0.55rem 0 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border: 1.5px dashed var(--line-dashed);
+    border-radius: var(--radius-sketch-sm);
+    background: var(--paper);
+  }
+
+  .gcal-link-title {
+    font-size: 0.84rem;
+    color: var(--ink);
+    margin-bottom: 0.2rem;
+  }
+
+  .gcal-sync-hint {
+    font-size: 0.78rem;
+    color: var(--ink-secondary);
+    line-height: 1.4;
+  }
+
+  .gcal-reconnect-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
   }
 
   .item-gcal-chip {
@@ -1737,6 +2237,104 @@
     background: var(--note-lavender);
     color: #581C87;
     border-color: #C084FC;
+  }
+
+  .item-task-chip.task-color-yellow,
+  .item-gcal-chip.task-color-yellow,
+  .pop-banner-pastel.task-color-yellow {
+    background: var(--note-yellow);
+    color: #854D0E;
+    border-color: #EAB308;
+  }
+
+  .item-task-chip.task-color-mint,
+  .item-gcal-chip.task-color-mint,
+  .pop-banner-pastel.task-color-mint {
+    background: var(--note-mint);
+    color: #14532D;
+    border-color: #4ADE80;
+  }
+
+  .item-task-chip.task-color-sky,
+  .item-gcal-chip.task-color-sky,
+  .pop-banner-pastel.task-color-sky {
+    background: var(--note-sky);
+    color: #0C4A6E;
+    border-color: #38BDF8;
+  }
+
+  .item-task-chip.task-color-lavender,
+  .item-gcal-chip.task-color-lavender,
+  .pop-banner-pastel.task-color-lavender {
+    background: var(--note-lavender);
+    color: #581C87;
+    border-color: #C084FC;
+  }
+
+  .item-task-chip.task-color-peach,
+  .item-gcal-chip.task-color-peach,
+  .pop-banner-pastel.task-color-peach {
+    background: var(--note-peach);
+    color: #9A3412;
+    border-color: #FB923C;
+  }
+
+  .item-task-chip.task-color-rose,
+  .item-gcal-chip.task-color-rose,
+  .pop-banner-pastel.task-color-rose {
+    background: var(--note-rose);
+    color: #9F1239;
+    border-color: #FB7185;
+  }
+
+  .pop-banner-pastel {
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  .color-swatch-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-top: 0.2rem;
+  }
+
+  .compact-swatches {
+    margin-top: 0;
+    gap: 0.35rem;
+  }
+
+  .color-swatch-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--sw-bg);
+    border: 2px solid var(--sw-border);
+    color: var(--ink);
+    font-size: 0.8rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 120ms ease, box-shadow 120ms ease;
+  }
+
+  .color-swatch-sm {
+    width: 22px;
+    height: 22px;
+    font-size: 0.7rem;
+  }
+
+  .color-swatch-btn:hover {
+    transform: translateY(-1px);
+  }
+
+  .color-swatch-btn.selected {
+    border-color: var(--ink);
+    box-shadow: 2px 2px 0px #18181B;
+    transform: scale(1.06);
   }
 
   .item-task-chip.done {

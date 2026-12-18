@@ -13,6 +13,8 @@
     children: Snippet;
   } = $props();
 
+  let pointerDownOnBackdrop = false;
+
   $effect(() => {
     if (!open || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
@@ -28,8 +30,14 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="wn-modal-backdrop"
+    onpointerdown={(e) => {
+      pointerDownOnBackdrop = e.target === e.currentTarget;
+    }}
     onclick={(e) => {
-      if (e.target === e.currentTarget) onClose();
+      if (pointerDownOnBackdrop && e.target === e.currentTarget) {
+        onClose();
+      }
+      pointerDownOnBackdrop = false;
     }}
   >
     <div class="wn-modal" role="dialog" aria-modal="true" aria-label={title}>

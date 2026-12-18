@@ -40,8 +40,12 @@
   let nodeMeshes = new Map<string, { pin: THREE.Mesh; worldPos: THREE.Vector3 }>();
   let rafId = 0;
 
-  // Camera animation targets (starts at bottom root Chặng 1 and grows UPWARD to Chặng 6)
+  // Camera animation targets (starts at bottom root Chặng 1 and grows UPWARD dynamically across all tracks)
   const camTarget = { x: 0, y: -6.0, z: 13.2, lookX: 0, lookY: -5.6 };
+  const trackCount = STUDY_TRACKS.length;
+  const maxNodeY = -7.2 + (trackCount - 1) * 2.9;
+  const stemTopY = Math.max(9.4, maxNodeY + 2.4);
+  const maxCamY = Math.max(6.2, maxNodeY - 1.1);
 
   function getTrackWorldPos(index0: number, side: 'left' | 'right'): THREE.Vector3 {
     const y = -7.2 + index0 * 2.9;
@@ -67,8 +71,8 @@
         overwrite: true
       });
     } else {
-      // Overview scroll climbs UPWARD from Chặng 1 (bottom) -> Chặng 6 (top)
-      const yPos = -6.0 + progress * 12.2;
+      // Overview scroll climbs UPWARD from Chặng 1 (bottom) -> top track
+      const yPos = -6.0 + progress * (maxCamY - -6.0);
       gsap.to(camTarget, {
         x: 0,
         y: yPos,
@@ -137,8 +141,11 @@
       new THREE.Vector3(0.34, 6.2, 0.14),
       new THREE.Vector3(-0.12, 9.4, 0)
     ];
+    if (stemTopY > 9.4) {
+      stemPoints.push(new THREE.Vector3(0.18, stemTopY, 0.06));
+    }
     const stemCurve = new THREE.CatmullRomCurve3(stemPoints);
-    const stemGeo = new THREE.TubeGeometry(stemCurve, 96, 0.11, 10, false);
+    const stemGeo = new THREE.TubeGeometry(stemCurve, Math.max(96, trackCount * 16), 0.11, 10, false);
     const stemMat = new THREE.MeshStandardMaterial({
       color: 0x7f1d1d,
       roughness: 0.55,
@@ -155,7 +162,7 @@
       const nodePos = getTrackWorldPos(idx0, track.side);
       // Anchor slightly below the node so each branch sprouts upward organically
       const anchorY = nodePos.y - 0.75;
-      const tParam = Math.min(0.92, Math.max(0.06, (anchorY + 9.8) / 19.2));
+      const tParam = Math.min(0.94, Math.max(0.06, (anchorY + 9.8) / (stemTopY + 9.8)));
       const stemAnchor = stemCurve.getPointAt(tParam);
 
       const midX = (stemAnchor.x + nodePos.x) * 0.52;
@@ -326,7 +333,7 @@
     </div>
 
     <!-- Scroll Guide & Quick Chapter Rail -->
-    <div class="tree-scroll-rail" aria-label="Điều hướng nhanh 6 chặng">
+    <div class="tree-scroll-rail" aria-label="Điều hướng nhanh {STUDY_TRACKS.length} chặng">
       <div class="rail-hint">Cuộn lên để leo ngọn cây ↑</div>
       <div class="rail-dots">
         {#each STUDY_TRACKS as track, idx}

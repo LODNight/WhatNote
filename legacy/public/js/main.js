@@ -50,6 +50,8 @@
   const btnBackToClassesMobile = document.getElementById('btnBackToClassesMobile');
   const classroomBanner = document.getElementById('classroomBanner');
   const btnBackToClasses = document.getElementById('btnBackToClasses');
+  const btnAckClassUpdates = document.getElementById('btnAckClassUpdates');
+  const btnAckClassUpdatesLabel = document.getElementById('btnAckClassUpdatesLabel');
   const classDetailTitle = document.getElementById('classDetailTitle');
   const classDetailMeta = document.getElementById('classDetailMeta');
   const classDetailColorSwatches = document.getElementById('classDetailColorSwatches');
@@ -60,11 +62,45 @@
   const studentFilterPills = document.getElementById('studentFilterPills');
   const groupByStudentToggle = document.getElementById('groupByStudentToggle');
 
+  // Project Report Modal DOM
+  const projectReportModalEl = document.getElementById('projectReportModal');
+  const reportModalContent = document.getElementById('reportModalContent');
+  const reportModalBadges = document.getElementById('reportModalBadges');
+  const reportModalTitle = document.getElementById('reportModalTitle');
+  const reportModalSub = document.getElementById('reportModalSub');
+  const reportModalBody = document.getElementById('reportModalBody');
+  const reportModalFooter = document.getElementById('reportModalFooter');
+  let reportModalInstance = null;
+  let activeReportRepoId = null;
+
+  // Connected HTML Pages Tree Modal DOM
+  const htmlPagesTreeModalEl = document.getElementById('htmlPagesTreeModal');
+  const pagesTreeModalContent = document.getElementById('pagesTreeModalContent');
+  const pagesTreeModalTitle = document.getElementById('pagesTreeModalTitle');
+  const pagesTreeModalSub = document.getElementById('pagesTreeModalSub');
+  const pagesTreeSearchInput = document.getElementById('pagesTreeSearchInput');
+  const btnPagesTreeExpandAll = document.getElementById('btnPagesTreeExpandAll');
+  const btnPagesTreeCollapseAll = document.getElementById('btnPagesTreeCollapseAll');
+  const pagesTreeContainer = document.getElementById('pagesTreeContainer');
+  let pagesTreeModalInstance = null;
+  let pagesTreeRepo = null;
+  let pagesTreeSearch = '';
+  const pagesTreeExpandedDirs = new Set();
+
   // Level 3: Workspace View DOM
   const workspaceView = document.getElementById('workspaceView');
+  const workspaceShell = document.getElementById('workspaceShell');
+  const previewFocusFab = document.getElementById('previewFocusFab');
+  const btnToggleFocusPreview = document.getElementById('btnToggleFocusPreview');
+  const btnExitFocusPreview = document.getElementById('btnExitFocusPreview');
+  const btnFabAdminLogin = document.getElementById('btnFabAdminLogin');
+  const btnFabOpenTab = document.getElementById('btnFabOpenTab');
   const btnBackToGrid = document.getElementById('btnBackToGrid');
   const wsRepoSelect = document.getElementById('wsRepoSelect');
+  const wsBranchWrap = document.getElementById('wsBranchWrap');
+  const wsBranchSelect = document.getElementById('wsBranchSelect');
   const wsFolderBadge = document.getElementById('wsFolderBadge');
+  const btnWsAckUpdate = document.getElementById('btnWsAckUpdate');
   const btnWsSync = document.getElementById('btnWsSync');
   const btnWsCanva = document.getElementById('btnWsCanva');
   const btnWsGithub = document.getElementById('btnWsGithub');
@@ -103,6 +139,8 @@
   const previewIframe = document.getElementById('previewIframe');
   const previewEmptyState = document.getElementById('previewEmptyState');
   const btnReloadPreview = document.getElementById('btnReloadPreview');
+  const btnQuickAdminMenu = document.getElementById('btnQuickAdminMenu');
+  const quickAuthDropdownMenu = document.getElementById('quickAuthDropdownMenu');
   const btnOpenNewTab = document.getElementById('btnOpenNewTab');
   const btnSwitchToCodeFromEmpty = document.getElementById('btnSwitchToCodeFromEmpty');
 
@@ -207,7 +245,8 @@
           repos: [],
           students: new Set(),
           clonedCount: 0,
-          canvaCount: 0
+          canvaCount: 0,
+          updatedCount: 0
         });
       }
       const entry = map.get(cls);
@@ -215,6 +254,7 @@
       entry.students.add((repo.studentName || repo.title || repo.author || 'Chưa phân loại').trim());
       if (repo.status === 'cloned') entry.clonedCount++;
       if (repo.canvaUrl) entry.canvaCount++;
+      if (repo.hasUnreadUpdate) entry.updatedCount++;
     });
 
     return Array.from(map.values())
@@ -268,7 +308,14 @@
                     <span class="small font-mono text-secondary">CLASSROOM</span>
                     <h2 class="h2 mb-0">${HubUI.escapeHtml(cls.name)}</h2>
                   </div>
-                  <span class="status-pill status-cloned">${cls.clonedCount}/${cls.repos.length} cloned</span>
+                  <div class="d-flex flex-column align-items-end gap-1">
+                    <span class="status-pill status-cloned">${cls.clonedCount}/${cls.repos.length} cloned</span>
+                    ${
+                      cls.updatedCount > 0
+                        ? `<span class="update-pill" title="Có ${cls.updatedCount} bài vừa thay đổi sau khi clone/pull"><span class="pulse-dot"></span>${cls.updatedCount} mới</span>`
+                        : ''
+                    }
+                  </div>
                 </div>
                 <div class="small text-secondary font-mono mt-2">
                   ${cls.studentList.length} thành viên • ${cls.repos.length} Git • ${cls.canvaCount} Canva
@@ -344,6 +391,8 @@
 
     classesView.classList.add('d-none');
     workspaceView.classList.add('d-none');
+    document.body.classList.remove('in-workspace');
+    setFocusPreviewMode(false);
     classDetailView.classList.remove('d-none');
     previewIframe.src = 'about:blank';
     canvaIframe.src = 'about:blank';
@@ -390,6 +439,11 @@
                   ${cls.studentList.length} bạn • ${cls.repos.length} Git${cls.canvaCount ? ` • ${cls.canvaCount} Canva` : ''}
                 </span>
               </span>
+              ${
+                cls.updatedCount > 0
+                  ? `<span class="sidebar-update-count" title="${cls.updatedCount} bài có thay đổi mới">${cls.updatedCount}</span>`
+                  : ''
+              }
             </button>
           `;
         })
@@ -426,11 +480,21 @@
       items.map((r) => (r.studentName || r.title || r.author || 'Chưa phân loại').trim())
     );
     const canvaCount = items.filter((r) => Boolean(r.canvaUrl)).length;
+    const updatedCount = items.filter((r) => Boolean(r.hasUnreadUpdate)).length;
     const trackInfo = HubUI.trackMeta(state.activeTrack);
 
     classroomBanner.className = `classroom-banner note-${color} mb-4`;
-    classDetailTitle.innerHTML = `Lớp ${HubUI.escapeHtml(cls)} <span class="ms-2 align-middle">${HubUI.trackBadge(trackInfo.key)}</span>`;
+    classDetailTitle.innerHTML = `Lớp ${HubUI.escapeHtml(cls)} <span class="ms-2 align-middle">${HubUI.trackBadge(trackInfo.key)}</span>${
+      updatedCount > 0
+        ? ` <span class="update-pill align-middle ms-1"><span class="pulse-dot"></span>${updatedCount} bài mới cập nhật</span>`
+        : ''
+    }`;
     classDetailMeta.textContent = `${students.size} thành viên • ${items.length} dự án Git • ${canvaCount} link Canva`;
+    if (btnAckClassUpdates && btnAckClassUpdatesLabel) {
+      btnAckClassUpdates.classList.toggle('d-none', updatedCount === 0);
+      btnAckClassUpdates.classList.toggle('d-inline-flex', updatedCount > 0);
+      btnAckClassUpdatesLabel.textContent = `Đã check cả lớp (${updatedCount})`;
+    }
     classDetailColorSwatches.innerHTML = renderSwatchesHtml(
       color,
       'data-set-class-color',
@@ -441,11 +505,14 @@
   function renderClassDetailCounts() {
     const items = getReposInActiveClass();
     const total = items.length;
+    const updated = items.filter((r) => Boolean(r.hasUnreadUpdate)).length;
     const cloned = items.filter((r) => r.status === 'cloned').length;
     const pending = total - cloned;
     const withCanva = items.filter((r) => Boolean(r.canvaUrl)).length;
 
     document.getElementById('countAll').textContent = total;
+    const countUpdatedEl = document.getElementById('countUpdated');
+    if (countUpdatedEl) countUpdatedEl.textContent = updated;
     document.getElementById('countCloned').textContent = cloned;
     document.getElementById('countPending').textContent = pending;
     document.getElementById('countCanva').textContent = withCanva;
@@ -485,6 +552,7 @@
     return getReposInActiveClass().filter((repo) => {
       const student = (repo.studentName || repo.title || repo.author || 'Chưa phân loại').trim();
       if (state.studentFilter !== 'all' && student !== state.studentFilter) return false;
+      if (state.filter === 'updated' && !repo.hasUnreadUpdate) return false;
       if (state.filter === 'cloned' && repo.status !== 'cloned') return false;
       if (state.filter === 'pending' && repo.status === 'cloned') return false;
       if (state.filter === 'has-canva' && !repo.canvaUrl) return false;
@@ -556,9 +624,32 @@
         </span>
       `;
 
+    const hasUpdate = Boolean(repo.hasUnreadUpdate);
+    const updateBarHtml = hasUpdate
+      ? `
+        <div class="update-note-bar">
+          <span class="d-inline-flex align-items-center gap-1 text-truncate" title="${HubUI.escapeHtml(repo.lastChangeNote || 'Có thay đổi mới sau khi đồng bộ')}">
+            <span class="update-pill border-0 p-0 bg-transparent"><span class="pulse-dot"></span></span>
+            <span class="text-truncate fw-medium">${HubUI.escapeHtml(repo.lastChangeNote || 'Có thay đổi mới')}</span>
+          </span>
+          <button type="button" class="btn-ack-check" data-action="ack-update" data-id="${HubUI.escapeHtml(repo.id)}" title="Đánh dấu đã kiểm tra thay đổi này">
+            <i class="bi bi-check2"></i> Đã check
+          </button>
+        </div>
+      `
+      : '';
+
     return `
       <div class="col-12 col-md-6 col-xl-4">
-        <article class="repo-card note-accent-card note-${HubUI.escapeHtml(noteColor)} p-3 p-lg-4">
+        <article
+          class="repo-card note-accent-card note-${HubUI.escapeHtml(noteColor)} ${hasUpdate ? 'has-update' : ''} is-clickable p-3 p-lg-4"
+          data-repo-id="${HubUI.escapeHtml(repo.id)}"
+          tabindex="0"
+          role="button"
+          aria-label="Xem báo cáo chi tiết dự án ${HubUI.escapeHtml(repo.title)}"
+          title="Nhấn vào ô để xem báo cáo chi tiết dự án"
+        >
+          ${updateBarHtml}
           <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
             <div class="d-flex align-items-center gap-2 flex-wrap">
               <span class="category-chip note-colored note-${HubUI.escapeHtml(noteColor)}">${HubUI.escapeHtml(cls)}</span>
@@ -757,7 +848,7 @@
     });
   }
 
-  async function openWorkspace(repoId, mode) {
+  async function openWorkspace(repoId, mode, initialHtmlFile = null) {
     const repo = state.repos.find((r) => r.id === repoId);
     if (!repo) return;
 
@@ -772,6 +863,7 @@
     state.activeFilePath = null;
     state.activeFileText = '';
     state.appResources = null;
+    state.authHints = null;
     state.expandedDirs.clear();
     treeSearchInput.value = '';
     state.treeFilter = '';
@@ -781,10 +873,17 @@
     classesView.classList.add('d-none');
     classDetailView.classList.add('d-none');
     workspaceView.classList.remove('d-none');
+    document.body.classList.add('in-workspace');
+    setFocusPreviewMode(false);
 
     wsRepoSelect.value = repoId;
     wsFolderBadge.innerHTML = `<i class="bi bi-folder2"></i><span>sources/${HubUI.escapeHtml(repo.folder)}</span>`;
     btnWsGithub.href = repo.url;
+    if (btnWsAckUpdate) {
+      const hasUpd = Boolean(repo.hasUnreadUpdate);
+      btnWsAckUpdate.classList.toggle('d-none', !hasUpd);
+      btnWsAckUpdate.classList.toggle('d-inline-flex', hasUpd);
+    }
     setupCanvaPane(repo);
     configureWorkspaceTabsForTrack(repoTrack);
 
@@ -812,6 +911,8 @@
         repoTrack === 'app' ? HubAPI.getResources(repoId) : Promise.resolve(null)
       ]);
 
+      loadWorkspaceBranches(repo);
+
       state.treeData = treeRes;
       treeStatsLabel.textContent = `${treeRes.fileCount} files • ${HubUI.formatBytes(treeRes.totalBytes)}`;
 
@@ -822,12 +923,17 @@
       renderFileTree();
       if (repoTrack === 'web') {
         populateHtmlSelector(treeRes);
+        if (initialHtmlFile && (treeRes.htmlFiles || []).includes(initialHtmlFile)) {
+          htmlPageSelect.value = initialHtmlFile;
+          loadPreviewPage(repo.folder, initialHtmlFile);
+        }
       } else if (resourcesRes) {
         state.appResources = resourcesRes;
         renderAppResources(resourcesRes);
       }
 
       const initialFile =
+        (initialHtmlFile && (treeRes.htmlFiles || []).includes(initialHtmlFile) ? initialHtmlFile : null) ||
         (resourcesRes && resourcesRes.defaultPythonEntry) ||
         treeRes.defaultEntry ||
         findFirstFile(treeRes.tree || []);
@@ -1104,6 +1210,13 @@
     previewIframe.src = url;
     btnOpenNewTab.classList.remove('disabled');
     btnOpenNewTab.href = url;
+    if (btnFabOpenTab) btnFabOpenTab.href = url;
+  }
+
+  function setFocusPreviewMode(enabled) {
+    if (!workspaceShell || !previewFocusFab) return;
+    workspaceShell.classList.toggle('preview-focused', Boolean(enabled));
+    previewFocusFab.classList.toggle('d-none', !enabled);
   }
 
   function filterTreeNodes(nodes, query) {
@@ -1212,7 +1325,7 @@
         return;
       }
 
-      state.activeFileText = file.content || '';
+      state.activeFileText = await resolveSmartTextContent(file);
       btnCopyCode.classList.remove('d-none');
       const pre = document.createElement('pre');
       const code = document.createElement('code');
@@ -1310,10 +1423,54 @@
     }
   });
 
+  async function ackSingleRepoUpdate(repoId) {
+    try {
+      await HubAPI.ackRepoUpdate(repoId);
+      const found = state.repos.find((r) => r.id === repoId);
+      if (found) found.hasUnreadUpdate = false;
+      if (state.activeRepoId === repoId && btnWsAckUpdate) {
+        btnWsAckUpdate.classList.add('d-none');
+        btnWsAckUpdate.classList.remove('d-inline-flex');
+      }
+      if (state.activeClass) {
+        renderClassSidebar();
+        renderClassDetailBanner();
+        renderClassDetailCounts();
+        renderClassReposGrid();
+      } else {
+        renderClassesGrid();
+      }
+      HubUI.toast('Đã đánh dấu kiểm tra xong bài này.');
+    } catch (err) {
+      HubUI.toast(`Không thể cập nhật trạng thái check: ${err.message}`, 'error');
+    }
+  }
+
   // Event Listeners — Level 2 (Class Detail & Class Switcher Sidebar)
   btnBackToClasses.addEventListener('click', () => {
     showClassesView(true);
   });
+
+  if (btnAckClassUpdates) {
+    btnAckClassUpdates.addEventListener('click', async () => {
+      if (!state.activeClass) return;
+      try {
+        const res = await HubAPI.ackClassUpdates(state.activeClass);
+        state.repos.forEach((r) => {
+          if ((r.category || 'Chung').trim() === state.activeClass) {
+            r.hasUnreadUpdate = false;
+          }
+        });
+        renderClassSidebar();
+        renderClassDetailBanner();
+        renderClassDetailCounts();
+        renderClassReposGrid();
+        HubUI.toast(`Đã đánh dấu kiểm tra xong ${res.clearedCount || 0} bài trong lớp ${state.activeClass}.`);
+      } catch (err) {
+        HubUI.toast(`Lỗi: ${err.message}`, 'error');
+      }
+    });
+  }
 
   if (btnBackToClassesSidebar) {
     btnBackToClassesSidebar.addEventListener('click', () => showClassesView(true));
@@ -1403,16 +1560,920 @@
     renderClassReposGrid();
   });
 
+  function decodeArrayBufferSmart(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes.length === 0) return '';
+
+    let text = '';
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      text = new TextDecoder('utf-8').decode(bytes.subarray(3));
+    } else if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+      text = new TextDecoder('utf-16le').decode(bytes.subarray(2));
+    } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+      text = new TextDecoder('utf-16be').decode(bytes.subarray(2));
+    } else {
+      const sampleLen = Math.min(bytes.length, 512);
+      let evenNulls = 0;
+      let oddNulls = 0;
+      for (let i = 0; i < sampleLen; i++) {
+        if (bytes[i] === 0) {
+          if (i % 2 === 0) evenNulls++;
+          else oddNulls++;
+        }
+      }
+      const pairs = Math.floor(sampleLen / 2);
+      if (pairs >= 4 && oddNulls > pairs * 0.3 && evenNulls < pairs * 0.1) {
+        text = new TextDecoder('utf-16le').decode(bytes);
+      } else if (pairs >= 4 && evenNulls > pairs * 0.3 && oddNulls < pairs * 0.1) {
+        text = new TextDecoder('utf-16be').decode(bytes);
+      } else {
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          try {
+            text = new TextDecoder('windows-1258').decode(bytes);
+          } catch {
+            text = new TextDecoder('utf-8').decode(bytes);
+          }
+        }
+      }
+    }
+
+    return text.replace(/^\uFEFF/, '').normalize('NFC');
+  }
+
+  async function resolveSmartTextContent(fileRes) {
+    const rawContent = String((fileRes && fileRes.content) || '');
+    const looksGarbled = rawContent.includes('\uFFFD') || rawContent.includes('\u0000');
+    if (looksGarbled && fileRes && fileRes.rawUrl) {
+      try {
+        const res = await fetch(fileRes.rawUrl, { cache: 'no-store' });
+        if (res.ok) {
+          const buf = await res.arrayBuffer();
+          return decodeArrayBufferSmart(buf);
+        }
+      } catch {
+        // Fall through to normalized rawContent
+      }
+    }
+    return rawContent.replace(/^\uFEFF/, '').normalize('NFC');
+  }
+
+  function renderSimpleMarkdown(mdText) {
+    const raw = String(mdText || '')
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n/g, '\n')
+      .normalize('NFC')
+      .trim();
+    if (!raw) return '<p class="text-secondary mb-0">Tệp README.md hiện đang trống.</p>';
+
+    const formatInline = (text) => {
+      let escaped = HubUI.escapeHtml(text);
+      escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
+      escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      escaped = escaped.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      escaped = escaped.replace(
+        /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener">$1</a>'
+      );
+      return escaped;
+    };
+
+    const lines = raw.split('\n');
+    const html = [];
+    let inCode = false;
+    let codeLines = [];
+    let listTag = null; // 'ul' | 'ol' | null
+
+    const closeList = () => {
+      if (listTag) {
+        html.push(`</${listTag}>`);
+        listTag = null;
+      }
+    };
+
+    for (const line of lines) {
+      if (line.trim().startsWith('```')) {
+        closeList();
+        if (inCode) {
+          html.push(`<pre><code>${HubUI.escapeHtml(codeLines.join('\n'))}</code></pre>`);
+          codeLines = [];
+          inCode = false;
+        } else {
+          inCode = true;
+        }
+        continue;
+      }
+
+      if (inCode) {
+        codeLines.push(line);
+        continue;
+      }
+
+      if (/^\s*[-*_]{3,}\s*$/.test(line)) {
+        closeList();
+        html.push('<hr />');
+        continue;
+      }
+
+      const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+      if (headingMatch) {
+        closeList();
+        const level = headingMatch[1].length;
+        html.push(`<h${level}>${formatInline(headingMatch[2])}</h${level}>`);
+        continue;
+      }
+
+      const ulMatch = line.match(/^\s*[-*+]\s+(.+)$/);
+      if (ulMatch) {
+        if (listTag !== 'ul') {
+          closeList();
+          html.push('<ul>');
+          listTag = 'ul';
+        }
+        html.push(`<li>${formatInline(ulMatch[1])}</li>`);
+        continue;
+      }
+
+      const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+      if (olMatch) {
+        if (listTag !== 'ol') {
+          closeList();
+          html.push('<ol>');
+          listTag = 'ol';
+        }
+        html.push(`<li>${formatInline(olMatch[1])}</li>`);
+        continue;
+      }
+
+      if (!line.trim()) {
+        closeList();
+        continue;
+      }
+
+      closeList();
+      html.push(`<p class="mb-2">${formatInline(line)}</p>`);
+    }
+
+    closeList();
+    if (inCode && codeLines.length > 0) {
+      html.push(`<pre><code>${HubUI.escapeHtml(codeLines.join('\n'))}</code></pre>`);
+    }
+
+    return html.join('');
+  }
+
+  function findReadmePathInTree(nodes) {
+    for (const node of nodes || []) {
+      if (node.type === 'file' && /^readme\.md$/i.test(node.name || '')) {
+        return node.path;
+      }
+      if (node.type === 'dir' && node.children) {
+        const found = findReadmePathInTree(node.children);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function renderProjectReportContent(repo) {
+    const cls = (repo.category || 'Chung').trim();
+    const noteColor = getClassColor(cls);
+    const student = (repo.studentName || repo.title || repo.author || 'Chưa phân loại').trim();
+    const isApp = (repo.track || 'web') === 'app';
+    const isCloned = repo.status === 'cloned' && repo.existsOnDisk;
+    const hasCanva = Boolean(repo.canvaUrl);
+    const htmlFiles = repo.htmlFiles || [];
+    const primaryMode = isApp ? 'resources' : 'preview';
+    const primaryLabel = isApp ? 'Tài nguyên & Chạy' : 'Xem giao diện';
+
+    reportModalContent.className = `modal-content note-accent-card note-${HubUI.escapeHtml(noteColor)}`;
+
+    reportModalBadges.innerHTML = `
+      <span class="category-chip note-colored note-${HubUI.escapeHtml(noteColor)}">${HubUI.escapeHtml(cls)}</span>
+      <span class="small fw-semibold"><i class="bi bi-person me-1"></i>${HubUI.escapeHtml(student)}</span>
+      ${HubUI.trackBadge(repo.track)}
+      ${HubUI.statusBadge(repo.status)}
+    `;
+
+    reportModalTitle.textContent = repo.title || 'Báo cáo dự án';
+
+    const subParts = [
+      `<span><i class="bi bi-github me-1"></i>${HubUI.escapeHtml(repo.author || 'N/A')}</span>`,
+      `<span><i class="bi bi-folder2 me-1"></i>sources/${HubUI.escapeHtml(repo.folder)}</span>`
+    ];
+    if (repo.branch) {
+      subParts.push(`<span><i class="bi bi-diagram-2 me-1"></i>${HubUI.escapeHtml(repo.branch)}</span>`);
+    }
+    reportModalSub.innerHTML = subParts.join('');
+
+    const fileStatsSummary = isApp
+      ? `${repo.fileCount || 0} files (${repo.pyCount || 0} .py, ${repo.uiCount || 0} .ui)`
+      : `${repo.fileCount || 0} files (${htmlFiles.length} HTML)`;
+
+    const commitDisplay = repo.lastCommit
+      ? `${HubUI.escapeHtml(repo.lastCommit.hash)} — ${HubUI.escapeHtml(repo.lastCommit.message || '')}`
+      : 'Chưa có commit';
+
+    const pagesHtml = !isApp && isCloned && htmlFiles.length > 0
+      ? `
+        <div>
+          <div class="report-section-label"><i class="bi bi-diagram-3"></i>Các trang giao diện (${htmlFiles.length})</div>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" class="report-page-chip" data-report-action="open-pages-tree">
+              <i class="bi bi-diagram-3-fill"></i>
+              <span>Xem sơ đồ cây (${htmlFiles.length} trang HTML)</span>
+            </button>
+            ${
+              repo.defaultEntry
+                ? `<button type="button" class="report-page-chip" data-report-action="open" data-mode="preview" data-html-file="${HubUI.escapeHtml(repo.defaultEntry)}" title="Mở trang chính ${HubUI.escapeHtml(repo.defaultEntry)}">
+                     <i class="bi bi-play-circle-fill text-success"></i>
+                     <span>Trang chính: ${HubUI.escapeHtml(repo.defaultEntry)}</span>
+                   </button>`
+                : ''
+            }
+          </div>
+        </div>
+      `
+      : '';
+
+    const updateNoteHtml = repo.lastChangeNote
+      ? `
+        <div class="update-note-bar mb-0">
+          <span><i class="bi bi-bell me-1"></i><strong>Cập nhật mới:</strong> ${HubUI.escapeHtml(repo.lastChangeNote)}</span>
+        </div>
+      `
+      : '';
+
+    reportModalBody.innerHTML = `
+      ${updateNoteHtml}
+      <div>
+        <div class="report-section-label"><i class="bi bi-card-text"></i>Mô tả dự án</div>
+        <p class="mb-0 text-secondary">${HubUI.escapeHtml(repo.description || 'Chưa có mô tả cho dự án này.')}</p>
+      </div>
+
+      <div class="report-stat-grid">
+        <div class="report-stat-cell">
+          <div class="report-stat-label">Số lượng tệp</div>
+          <div class="report-stat-value">${HubUI.escapeHtml(fileStatsSummary)}</div>
+        </div>
+        <div class="report-stat-cell">
+          <div class="report-stat-label">Dung lượng</div>
+          <div class="report-stat-value">${HubUI.escapeHtml(HubUI.formatBytes(repo.totalBytes || 0))}</div>
+        </div>
+        <div class="report-stat-cell">
+          <div class="report-stat-label">Commit gần nhất</div>
+          <div class="report-stat-value" title="${HubUI.escapeHtml(commitDisplay)}">${commitDisplay}</div>
+        </div>
+        <div class="report-stat-cell">
+          <div class="report-stat-label">Đồng bộ gần nhất</div>
+          <div class="report-stat-value">${HubUI.escapeHtml(HubUI.formatDateTime(repo.lastSyncedAt))}</div>
+        </div>
+      </div>
+
+      ${pagesHtml}
+
+      ${
+        isCloned && repo.sourceType !== 'local'
+          ? `
+        <div>
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+            <div class="report-section-label mb-0"><i class="bi bi-diagram-2"></i>Nhánh (Branches) &amp; So sánh khác biệt</div>
+            <button type="button" class="btn btn-sm btn-surface py-0 px-2" data-report-action="refresh-branches" title="Tải lại danh sách nhánh từ GitHub">
+              <i class="bi bi-arrow-clockwise me-1"></i>Cập nhật branch
+            </button>
+          </div>
+          <div class="report-branch-box" id="reportBranchBox">
+            <span class="text-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Đang tải danh sách branch...</span>
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      <div>
+        <div class="report-section-label"><i class="bi bi-journal-text"></i>Báo cáo chi tiết (README.md)</div>
+        <div class="report-readme-box" id="reportReadmeBox">
+          ${
+            isCloned
+              ? '<span class="text-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Đang tải nội dung README.md...</span>'
+              : '<span class="text-secondary small">Dự án chưa được clone về máy. Hãy nhấn <strong>Clone về máy</strong> bên dưới để xem báo cáo và mã nguồn.</span>'
+          }
+        </div>
+      </div>
+    `;
+
+    const primaryActionButtons = isCloned
+      ? `
+        <button type="button" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-1" data-report-action="open" data-mode="${primaryMode}">
+          <i class="bi ${isApp ? 'bi-box-seam' : 'bi-play-fill'}"></i>
+          <span>${primaryLabel}</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" data-report-action="open" data-mode="code">
+          <i class="bi bi-code-slash"></i>
+          <span>Code / Mã nguồn</span>
+        </button>
+        ${
+          !isApp
+            ? `<button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" data-report-action="open" data-mode="split">
+                 <i class="bi bi-layout-split"></i>
+                 <span>Chia đôi</span>
+               </button>`
+            : ''
+        }
+        ${
+          repo.sourceType !== 'local'
+            ? `<button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" data-report-action="sync">
+                 <i class="bi bi-arrow-repeat"></i>
+                 <span>Đồng bộ</span>
+               </button>`
+            : ''
+        }
+      `
+      : `
+        <button type="button" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-1" data-report-action="clone">
+          <i class="bi bi-cloud-download"></i>
+          <span>Clone về máy</span>
+        </button>
+      `;
+
+    const canvaButtons = hasCanva
+      ? `
+        <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" data-report-action="open" data-mode="canva">
+          <i class="bi bi-easel2 text-primary"></i>
+          <span>Xem Canva</span>
+        </button>
+        <a href="${HubUI.escapeHtml(repo.canvaUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" title="Mở link Canva ở tab mới">
+          <i class="bi bi-box-arrow-up-right"></i>
+          <span>Link Canva</span>
+        </a>
+      `
+      : `<span class="small text-secondary font-mono px-2"><i class="bi bi-easel2 me-1"></i>Chưa có Canva</span>`;
+
+    const githubButton = repo.url
+      ? `
+        <a href="${HubUI.escapeHtml(repo.url)}" target="_blank" rel="noopener" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" title="Mở kho GitHub">
+          <i class="bi bi-github"></i>
+          <span>GitHub</span>
+        </a>
+      `
+      : '';
+
+    reportModalFooter.innerHTML = `
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        ${primaryActionButtons}
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        ${canvaButtons}
+        ${githubButton}
+        <button type="button" class="btn btn-sm btn-surface" data-bs-dismiss="modal">Đóng</button>
+      </div>
+    `;
+  }
+
+  async function openProjectReportModal(repoId) {
+    const repo = state.repos.find((r) => r.id === repoId);
+    if (!repo || !projectReportModalEl) return;
+
+    activeReportRepoId = repoId;
+    renderProjectReportContent(repo);
+
+    if (!reportModalInstance && window.bootstrap && window.bootstrap.Modal) {
+      reportModalInstance = new window.bootstrap.Modal(projectReportModalEl);
+    }
+    if (reportModalInstance) {
+      reportModalInstance.show();
+    }
+
+    if (repo.status === 'cloned' && repo.existsOnDisk) {
+      if (repo.sourceType !== 'local') {
+        loadReportBranches(repoId, false);
+      }
+
+      const readmeBox = document.getElementById('reportReadmeBox');
+      try {
+        const treeRes = await HubAPI.getTree(repoId);
+        if (activeReportRepoId !== repoId) return;
+        const readmePath = findReadmePathInTree(treeRes.tree || []);
+        if (!readmePath) {
+          if (readmeBox) {
+            readmeBox.innerHTML = '<span class="text-secondary small">Dự án này chưa có tệp README.md.</span>';
+          }
+          return;
+        }
+        const fileRes = await HubAPI.getFile(repoId, readmePath);
+        if (activeReportRepoId !== repoId) return;
+        const decodedReadme = await resolveSmartTextContent(fileRes);
+        if (activeReportRepoId !== repoId) return;
+        if (readmeBox) {
+          readmeBox.innerHTML = renderSimpleMarkdown(decodedReadme);
+        }
+      } catch {
+        if (activeReportRepoId === repoId && readmeBox) {
+          readmeBox.innerHTML = '<span class="text-secondary small">Không thể đọc tệp README.md từ dự án này.</span>';
+        }
+      }
+    }
+  }
+
+  async function loadWorkspaceBranches(repo) {
+    if (!wsBranchWrap || !wsBranchSelect) return;
+    if (!repo || repo.sourceType === 'local' || !repo.existsOnDisk) {
+      wsBranchWrap.classList.add('d-none');
+      wsBranchWrap.classList.remove('d-inline-flex');
+      return;
+    }
+
+    try {
+      const data = await HubAPI.getBranches(repo.id, false);
+      if (state.activeRepoId !== repo.id) return;
+      const branches = data.branches || [];
+      if (!data.isGit || branches.length === 0) {
+        wsBranchWrap.classList.add('d-none');
+        wsBranchWrap.classList.remove('d-inline-flex');
+        return;
+      }
+
+      wsBranchSelect.innerHTML = branches
+        .map(
+          (b) =>
+            `<option value="${HubUI.escapeHtml(b.name)}" ${b.name === data.currentBranch ? 'selected' : ''}>${HubUI.escapeHtml(b.name)}${b.isCurrent ? ' (hiện tại)' : ''}</option>`
+        )
+        .join('');
+      wsBranchWrap.classList.remove('d-none');
+      wsBranchWrap.classList.add('d-inline-flex');
+    } catch {
+      wsBranchWrap.classList.add('d-none');
+      wsBranchWrap.classList.remove('d-inline-flex');
+    }
+  }
+
+  async function switchRepoBranch(repoId, branchName, openPreviewAfter = false, triggerBtn = null) {
+    if (!repoId || !branchName) return;
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang chuyển...';
+    }
+    try {
+      const res = await HubAPI.checkoutBranch(repoId, branchName);
+      if (res && res.repo) {
+        const idx = state.repos.findIndex((r) => r.id === repoId);
+        if (idx !== -1) state.repos[idx] = res.repo;
+      }
+      renderClassReposGrid();
+      HubUI.toast(`Đã chuyển sang branch "${branchName}".`);
+
+      if (openPreviewAfter) {
+        const repo = state.repos.find((r) => r.id === repoId);
+        const targetMode = repo && (repo.track || 'web') === 'app' ? 'resources' : 'preview';
+        if (reportModalInstance) reportModalInstance.hide();
+        await openWorkspace(repoId, targetMode);
+      } else if (state.activeRepoId === repoId) {
+        await openWorkspace(repoId, state.activeMode || 'preview');
+      } else if (activeReportRepoId === repoId) {
+        await openProjectReportModal(repoId);
+      }
+    } catch (err) {
+      HubUI.toast(`Không thể chuyển branch: ${err.message}`, 'error');
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = origHtml;
+      }
+    }
+  }
+
+  async function loadReportBranchDiff(repoId, baseBranch, compareBranch) {
+    const diffOut = document.getElementById('reportBranchDiffOutput');
+    if (!diffOut) return;
+
+    if (!baseBranch || !compareBranch) {
+      diffOut.innerHTML = '<div class="small text-secondary mt-2">Chọn 2 branch để xem sự khác biệt.</div>';
+      return;
+    }
+    if (baseBranch === compareBranch) {
+      diffOut.innerHTML = '<div class="small text-secondary mt-2">Hai branch đang giống nhau. Hãy chọn 2 branch khác nhau để so sánh.</div>';
+      return;
+    }
+
+    diffOut.innerHTML =
+      '<div class="small text-secondary mt-2"><span class="spinner-border spinner-border-sm me-2"></span>Đang so sánh sự khác biệt...</div>';
+
+    try {
+      const data = await HubAPI.getBranchDiff(repoId, baseBranch, compareBranch);
+      if (activeReportRepoId !== repoId) return;
+      const summary = data.summary || { total: 0, added: 0, modified: 0, deleted: 0, renamed: 0, insertions: 0, deletions: 0 };
+      const files = data.files || [];
+
+      if (files.length === 0) {
+        diffOut.innerHTML = `
+          <div class="small text-secondary mt-2">
+            <i class="bi bi-check-circle text-success me-1"></i>
+            Không có sự khác biệt nào giữa <code>${HubUI.escapeHtml(baseBranch)}</code> và <code>${HubUI.escapeHtml(compareBranch)}</code>.
+          </div>
+        `;
+        return;
+      }
+
+      const rowsHtml = files
+        .map((f) => {
+          const code = ['A', 'M', 'D', 'R'].includes(f.status) ? f.status : 'M';
+          const statText =
+            f.insertions === null || f.deletions === null
+              ? '<span class="text-secondary">binary</span>'
+              : `<span class="text-success">+${f.insertions}</span> <span class="text-danger">-${f.deletions}</span>`;
+          return `
+            <div class="branch-diff-row">
+              <div class="d-flex align-items-center gap-2 min-w-0">
+                <span class="diff-status-badge diff-status-${code}">${code}</span>
+                <span class="text-truncate" title="${HubUI.escapeHtml(f.path)}">${HubUI.escapeHtml(f.path)}</span>
+              </div>
+              <div class="flex-shrink-0 small">${statText}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      diffOut.innerHTML = `
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2 small font-mono">
+          <span><strong>${summary.total}</strong> tệp khác biệt:</span>
+          <span class="text-success">+${summary.added} thêm</span>
+          <span class="text-warning-emphasis">~${summary.modified} sửa</span>
+          <span class="text-danger">-${summary.deleted} xóa</span>
+          ${summary.renamed > 0 ? `<span class="text-info-emphasis">↪${summary.renamed} đổi tên</span>` : ''}
+          <span class="text-secondary ms-auto">(+${summary.insertions} / -${summary.deletions} dòng)</span>
+        </div>
+        <div class="branch-diff-list">${rowsHtml}</div>
+      `;
+    } catch (err) {
+      if (activeReportRepoId === repoId && diffOut) {
+        diffOut.innerHTML = `<div class="small text-danger mt-2">${HubUI.escapeHtml(err.message)}</div>`;
+      }
+    }
+  }
+
+  async function loadReportBranches(repoId, refresh = false) {
+    const box = document.getElementById('reportBranchBox');
+    if (!box) return;
+    if (refresh) {
+      box.innerHTML =
+        '<span class="text-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Đang cập nhật danh sách branch từ GitHub...</span>';
+    }
+
+    try {
+      const data = await HubAPI.getBranches(repoId, refresh);
+      if (activeReportRepoId !== repoId) return;
+      const branches = data.branches || [];
+      const current = data.currentBranch || '';
+
+      if (!data.isGit || branches.length === 0) {
+        box.innerHTML = '<span class="text-secondary small">Chưa tìm thấy thông tin branch cho dự án này.</span>';
+        return;
+      }
+
+      const pillsHtml = branches
+        .map((b) => {
+          const isCur = b.name === current;
+          const title = [b.hash, b.subject, b.date].filter(Boolean).join(' • ');
+          return `
+            <div class="d-inline-flex align-items-center gap-1">
+              <button
+                type="button"
+                class="branch-pill ${isCur ? 'active' : ''}"
+                data-report-action="checkout-branch"
+                data-branch="${HubUI.escapeHtml(b.name)}"
+                title="${HubUI.escapeHtml(title || b.name)}"
+                ${isCur ? 'disabled' : ''}
+              >
+                <i class="bi bi-diagram-2"></i>
+                <span>${HubUI.escapeHtml(b.name)}</span>
+                ${isCur ? '<span class="small opacity-75">(đang xem)</span>' : ''}
+              </button>
+              ${
+                !isCur
+                  ? `<button
+                       type="button"
+                       class="btn btn-sm btn-surface py-0 px-2"
+                       data-report-action="checkout-and-preview"
+                       data-branch="${HubUI.escapeHtml(b.name)}"
+                       title="Chuyển sang branch ${HubUI.escapeHtml(b.name)} và mở Giao diện"
+                     >
+                       <i class="bi bi-play-fill"></i>
+                     </button>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
+
+      let diffSectionHtml = '';
+      if (branches.length >= 2) {
+        const defaultBase = current || branches[0].name;
+        const other = branches.find((b) => b.name !== defaultBase) || branches[1];
+        const optionsFor = (selectedName) =>
+          branches
+            .map(
+              (b) =>
+                `<option value="${HubUI.escapeHtml(b.name)}" ${b.name === selectedName ? 'selected' : ''}>${HubUI.escapeHtml(b.name)}</option>`
+            )
+            .join('');
+
+        diffSectionHtml = `
+          <div class="mt-3 pt-2 border-top border-secondary border-opacity-25">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="small fw-semibold">So sánh:</span>
+              <select id="reportDiffBaseSelect" class="form-select form-select-sm font-mono" style="width: auto; max-width: 170px;">
+                ${optionsFor(defaultBase)}
+              </select>
+              <i class="bi bi-arrow-left-right text-secondary"></i>
+              <select id="reportDiffCompareSelect" class="form-select form-select-sm font-mono" style="width: auto; max-width: 170px;">
+                ${optionsFor(other.name)}
+              </select>
+              <button type="button" class="btn btn-sm btn-surface" data-report-action="compare-branches">
+                <i class="bi bi-file-diff me-1"></i>Xem khác biệt
+              </button>
+            </div>
+            <div id="reportBranchDiffOutput"></div>
+          </div>
+        `;
+      } else {
+        diffSectionHtml =
+          '<div class="small text-secondary mt-2">Dự án hiện chỉ có 1 branch duy nhất.</div>';
+      }
+
+      box.innerHTML = `
+        <div class="d-flex flex-wrap align-items-center gap-2">${pillsHtml}</div>
+        <div class="small text-secondary mt-2">Nhấn tên branch để chuyển ngay, hoặc nhấn <i class="bi bi-play-fill"></i> để chuyển branch và mở <strong>Giao diện</strong>.</div>
+        ${diffSectionHtml}
+      `;
+
+      if (branches.length >= 2) {
+        const baseSel = document.getElementById('reportDiffBaseSelect');
+        const cmpSel = document.getElementById('reportDiffCompareSelect');
+        if (baseSel && cmpSel) {
+          loadReportBranchDiff(repoId, baseSel.value, cmpSel.value);
+        }
+      }
+    } catch (err) {
+      if (activeReportRepoId === repoId && box) {
+        box.innerHTML = `<span class="text-secondary small">Chưa tải được danh sách branch (cần khởi động lại server nếu mới cập nhật): ${HubUI.escapeHtml(err.message)}</span>`;
+      }
+    }
+  }
+
   repoGrid.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
-    if (!btn) return;
-    const { action, id, mode } = btn.dataset;
-    if (action === 'open') {
-      openWorkspace(id, mode || 'preview');
-    } else if (action === 'clone') {
-      cloneOrSyncSingle(id, btn, true);
+    if (btn) {
+      const { action, id, mode } = btn.dataset;
+      if (action === 'open') {
+        openWorkspace(id, mode || 'preview');
+      } else if (action === 'clone') {
+        cloneOrSyncSingle(id, btn, true);
+      } else if (action === 'ack-update') {
+        ackSingleRepoUpdate(id);
+      }
+      return;
+    }
+
+    if (e.target.closest('a, input, select')) return;
+
+    const card = e.target.closest('.repo-card[data-repo-id]');
+    if (card) {
+      openProjectReportModal(card.dataset.repoId);
     }
   });
+
+  repoGrid.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target.closest('button, a, input, select')) return;
+    const card = e.target.closest('.repo-card[data-repo-id]');
+    if (card) {
+      e.preventDefault();
+      openProjectReportModal(card.dataset.repoId);
+    }
+  });
+
+  function buildHtmlPagesTree(htmlFiles) {
+    const root = { type: 'dir', name: '', path: '', dirs: new Map(), files: [] };
+
+    for (const rawPath of htmlFiles || []) {
+      const normalized = String(rawPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!normalized) continue;
+      const parts = normalized.split('/');
+      let curr = root;
+      let accPath = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        const seg = parts[i];
+        accPath = accPath ? `${accPath}/${seg}` : seg;
+        if (!curr.dirs.has(seg)) {
+          curr.dirs.set(seg, { type: 'dir', name: seg, path: accPath, dirs: new Map(), files: [] });
+        }
+        curr = curr.dirs.get(seg);
+      }
+      curr.files.push({
+        type: 'file',
+        name: parts[parts.length - 1],
+        path: normalized
+      });
+    }
+
+    const finalize = (node) => {
+      const childDirs = Array.from(node.dirs.values())
+        .map(finalize)
+        .sort((a, b) => a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }));
+      const childFiles = node.files.sort((a, b) =>
+        a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' })
+      );
+      const count =
+        childFiles.length + childDirs.reduce((sum, d) => sum + d.count, 0);
+      return {
+        type: 'dir',
+        name: node.name,
+        path: node.path,
+        dirs: childDirs,
+        files: childFiles,
+        count
+      };
+    };
+
+    return finalize(root);
+  }
+
+  function collectAllPagesTreeDirPaths(node, acc = []) {
+    for (const dir of node.dirs || []) {
+      acc.push(dir.path);
+      collectAllPagesTreeDirPaths(dir, acc);
+    }
+    return acc;
+  }
+
+  function renderHtmlPagesTreeNodes(node, defaultEntry, query) {
+    const items = [];
+    const q = query.trim().toLowerCase();
+
+    for (const dir of node.dirs || []) {
+      const childrenHtml = renderHtmlPagesTreeNodes(dir, defaultEntry, query);
+      const dirMatches = !q || dir.path.toLowerCase().includes(q);
+      if (q && !dirMatches && !childrenHtml) continue;
+
+      const isExpanded = q ? true : pagesTreeExpandedDirs.has(dir.path);
+      items.push(`
+        <li class="pages-tree-item">
+          <button type="button" class="pages-tree-folder-btn" data-pages-tree-dir="${HubUI.escapeHtml(dir.path)}" aria-expanded="${isExpanded ? 'true' : 'false'}">
+            <i class="bi ${isExpanded ? 'bi-folder2-open' : 'bi-folder-fill'}"></i>
+            <span>${HubUI.escapeHtml(dir.name)}</span>
+            <span class="pages-tree-count">${dir.count}</span>
+          </button>
+          ${isExpanded && childrenHtml ? `<ul class="pages-tree-children">${childrenHtml}</ul>` : ''}
+        </li>
+      `);
+    }
+
+    for (const file of node.files || []) {
+      if (q && !file.path.toLowerCase().includes(q)) continue;
+      const isDefault = defaultEntry && file.path === defaultEntry;
+      items.push(`
+        <li class="pages-tree-item">
+          <button type="button" class="pages-tree-leaf-btn" data-pages-tree-file="${HubUI.escapeHtml(file.path)}" title="Mở giao diện ${HubUI.escapeHtml(file.path)}">
+            <i class="bi bi-play-circle-fill text-primary"></i>
+            <span>${HubUI.escapeHtml(file.name)}</span>
+            ${isDefault ? '<span class="pages-tree-entry-tag">Trang chính</span>' : ''}
+          </button>
+        </li>
+      `);
+    }
+
+    return items.join('');
+  }
+
+  function renderHtmlPagesTree() {
+    if (!pagesTreeRepo || !pagesTreeContainer) return;
+    const tree = buildHtmlPagesTree(pagesTreeRepo.htmlFiles || []);
+    const innerHtml = renderHtmlPagesTreeNodes(tree, pagesTreeRepo.defaultEntry, pagesTreeSearch);
+    if (!innerHtml) {
+      pagesTreeContainer.innerHTML =
+        '<div class="text-secondary small text-center py-4">Không tìm thấy trang HTML nào khớp từ khóa.</div>';
+      return;
+    }
+    pagesTreeContainer.innerHTML = `<ul class="pages-tree-list">${innerHtml}</ul>`;
+  }
+
+  function openHtmlPagesTreeModal(repoId) {
+    const repo = state.repos.find((r) => r.id === repoId);
+    if (!repo || !htmlPagesTreeModalEl) return;
+
+    pagesTreeRepo = repo;
+    pagesTreeSearch = '';
+    if (pagesTreeSearchInput) pagesTreeSearchInput.value = '';
+
+    const cls = (repo.category || 'Chung').trim();
+    const noteColor = getClassColor(cls);
+    pagesTreeModalContent.className = `modal-content note-accent-card note-${HubUI.escapeHtml(noteColor)}`;
+    pagesTreeModalTitle.textContent = `Cây trang giao diện — ${repo.title}`;
+    pagesTreeModalSub.textContent = `${(repo.htmlFiles || []).length} trang HTML • sources/${repo.folder}`;
+
+    const tree = buildHtmlPagesTree(repo.htmlFiles || []);
+    pagesTreeExpandedDirs.clear();
+    // Expand top-level folders by default for quick overview
+    (tree.dirs || []).forEach((d) => pagesTreeExpandedDirs.add(d.path));
+
+    renderHtmlPagesTree();
+
+    if (!pagesTreeModalInstance && window.bootstrap && window.bootstrap.Modal) {
+      pagesTreeModalInstance = new window.bootstrap.Modal(htmlPagesTreeModalEl);
+    }
+    if (pagesTreeModalInstance) {
+      pagesTreeModalInstance.show();
+    }
+  }
+
+  if (projectReportModalEl) {
+    projectReportModalEl.addEventListener('click', async (e) => {
+      const actionBtn = e.target.closest('[data-report-action]');
+      if (!actionBtn || !activeReportRepoId) return;
+      const action = actionBtn.dataset.reportAction;
+
+      if (action === 'open-pages-tree') {
+        openHtmlPagesTreeModal(activeReportRepoId);
+      } else if (action === 'refresh-branches') {
+        loadReportBranches(activeReportRepoId, true);
+      } else if (action === 'checkout-branch') {
+        const branch = actionBtn.dataset.branch;
+        await switchRepoBranch(activeReportRepoId, branch, false, actionBtn);
+      } else if (action === 'checkout-and-preview') {
+        const branch = actionBtn.dataset.branch;
+        await switchRepoBranch(activeReportRepoId, branch, true, actionBtn);
+      } else if (action === 'compare-branches') {
+        const baseSel = document.getElementById('reportDiffBaseSelect');
+        const cmpSel = document.getElementById('reportDiffCompareSelect');
+        if (baseSel && cmpSel) {
+          loadReportBranchDiff(activeReportRepoId, baseSel.value, cmpSel.value);
+        }
+      } else if (action === 'open') {
+        const mode = actionBtn.dataset.mode || 'preview';
+        const htmlFile = actionBtn.dataset.htmlFile || null;
+        const targetRepoId = activeReportRepoId;
+        if (reportModalInstance) reportModalInstance.hide();
+        openWorkspace(targetRepoId, mode, htmlFile);
+      } else if (action === 'clone' || action === 'sync') {
+        await cloneOrSyncSingle(activeReportRepoId, actionBtn, false);
+        const updated = state.repos.find((r) => r.id === activeReportRepoId);
+        if (updated) {
+          openProjectReportModal(updated.id);
+        }
+      }
+    });
+  }
+
+  if (pagesTreeSearchInput) {
+    pagesTreeSearchInput.addEventListener('input', (e) => {
+      pagesTreeSearch = e.target.value || '';
+      renderHtmlPagesTree();
+    });
+  }
+
+  if (btnPagesTreeExpandAll) {
+    btnPagesTreeExpandAll.addEventListener('click', () => {
+      if (!pagesTreeRepo) return;
+      const tree = buildHtmlPagesTree(pagesTreeRepo.htmlFiles || []);
+      collectAllPagesTreeDirPaths(tree).forEach((p) => pagesTreeExpandedDirs.add(p));
+      renderHtmlPagesTree();
+    });
+  }
+
+  if (btnPagesTreeCollapseAll) {
+    btnPagesTreeCollapseAll.addEventListener('click', () => {
+      pagesTreeExpandedDirs.clear();
+      renderHtmlPagesTree();
+    });
+  }
+
+  if (pagesTreeContainer) {
+    pagesTreeContainer.addEventListener('click', (e) => {
+      const dirBtn = e.target.closest('[data-pages-tree-dir]');
+      if (dirBtn) {
+        const dirPath = dirBtn.dataset.pagesTreeDir;
+        if (pagesTreeExpandedDirs.has(dirPath)) {
+          pagesTreeExpandedDirs.delete(dirPath);
+        } else {
+          pagesTreeExpandedDirs.add(dirPath);
+        }
+        renderHtmlPagesTree();
+        return;
+      }
+
+      const fileBtn = e.target.closest('[data-pages-tree-file]');
+      if (fileBtn && pagesTreeRepo) {
+        const htmlFile = fileBtn.dataset.pagesTreeFile;
+        const targetRepoId = pagesTreeRepo.id;
+        if (pagesTreeModalInstance) pagesTreeModalInstance.hide();
+        if (reportModalInstance) reportModalInstance.hide();
+        openWorkspace(targetRepoId, 'preview', htmlFile);
+      }
+    });
+  }
 
   // Event Listeners — Level 3 (Workspace)
   btnBackToGrid.addEventListener('click', () => {
@@ -1433,6 +2494,15 @@
   wsRepoSelect.addEventListener('change', (e) => {
     openWorkspace(e.target.value);
   });
+
+  if (wsBranchSelect) {
+    wsBranchSelect.addEventListener('change', async (e) => {
+      if (!state.activeRepoId || !e.target.value) return;
+      wsBranchSelect.disabled = true;
+      await switchRepoBranch(state.activeRepoId, e.target.value, false);
+      wsBranchSelect.disabled = false;
+    });
+  }
 
   // App Local Runner & Resource Actions
   if (btnRunPythonApp) {
@@ -1579,6 +2649,12 @@
     btn.addEventListener('click', () => setWorkspaceMode(btn.dataset.mode));
   });
 
+  if (btnWsAckUpdate) {
+    btnWsAckUpdate.addEventListener('click', () => {
+      if (state.activeRepoId) ackSingleRepoUpdate(state.activeRepoId);
+    });
+  }
+
   btnWsSync.addEventListener('click', () => {
     if (state.activeRepoId) {
       cloneOrSyncSingle(state.activeRepoId, btnWsSync, false);
@@ -1606,6 +2682,258 @@
       previewIframe.src = previewIframe.src;
     }
   });
+
+  async function quickLoginAccount(customAcc = null) {
+    if (!state.activeRepoId) return;
+    try {
+      const hints = state.authHints || (await HubAPI.getAuthHints(state.activeRepoId).catch(() => ({
+        accounts: [],
+        storageKeys: []
+      })));
+      state.authHints = hints;
+
+      const foundAcc =
+        customAcc ||
+        (Array.isArray(hints.accounts) && hints.accounts.length > 0 ? hints.accounts[0] : null);
+
+      const profile = {
+        id: (foundAcc && foundAcc.id) || 1,
+        username: (foundAcc && foundAcc.username) || 'admin',
+        name: (foundAcc && (foundAcc.name || foundAcc.username)) || 'Admin',
+        fullName: (foundAcc && (foundAcc.fullName || foundAcc.username)) || 'Admin',
+        email: (foundAcc && foundAcc.email) || 'admin@admin.local',
+        password: (foundAcc && foundAcc.password) || '123456',
+        role: (foundAcc && foundAcc.role) || 'Admin',
+        isAdmin: !customAcc || /admin/i.test(String((foundAcc && foundAcc.role) || (foundAcc && foundAcc.username) || '')),
+        active: true
+      };
+
+      const sessionObjectKeys = [
+        'currentUser',
+        'teknoloj_current_admin',
+        'user',
+        'loggedInUser',
+        'authUser',
+        'adminUser',
+        'current_user',
+        'account'
+      ];
+      const booleanTrueKeys = ['daDangNhap', 'isLoggedIn', 'loggedIn', 'isAdmin'];
+      const listKeys = new Set(['users', 'accounts', 'teknoloj_admin_accounts']);
+
+      const detectedKeys = Array.isArray(hints.storageKeys) ? hints.storageKeys : [];
+      for (const k of detectedKeys) {
+        if (/^(users|accounts|.*_accounts)$/i.test(k)) {
+          listKeys.add(k);
+        } else if (/^(daDangNhap|isLoggedIn|loggedIn|is_?logged)/i.test(k)) {
+          if (!booleanTrueKeys.includes(k)) booleanTrueKeys.push(k);
+        } else if (!/redirect/i.test(k) && !sessionObjectKeys.includes(k)) {
+          sessionObjectKeys.push(k);
+        }
+      }
+
+      sessionObjectKeys.forEach((k) => {
+        localStorage.setItem(k, JSON.stringify(profile));
+      });
+      booleanTrueKeys.forEach((k) => {
+        localStorage.setItem(k, 'true');
+      });
+
+      listKeys.forEach((lk) => {
+        try {
+          const existing = JSON.parse(localStorage.getItem(lk) || '[]');
+          const arr = Array.isArray(existing) ? existing : [];
+          const hasAcc = arr.some(
+            (u) =>
+              u &&
+              (String(u.username || '').toLowerCase() === String(profile.username).toLowerCase() ||
+                String(u.email || '').toLowerCase() === String(profile.email).toLowerCase())
+          );
+          if (!hasAcc) {
+            arr.unshift(profile);
+            localStorage.setItem(lk, JSON.stringify(arr));
+          }
+        } catch {
+          localStorage.setItem(lk, JSON.stringify([profile]));
+        }
+      });
+
+      const currentHtml = htmlPageSelect ? htmlPageSelect.value : '';
+      const isAuthPage = /(login|register|dangnhap|dangky|signin|signup)/i.test(currentHtml);
+      if (isAuthPage && state.treeData && state.treeData.defaultEntry && state.treeData.repo) {
+        htmlPageSelect.value = state.treeData.defaultEntry;
+        loadPreviewPage(state.treeData.repo.folder, state.treeData.defaultEntry);
+      } else if (previewIframe.src && previewIframe.src !== 'about:blank') {
+        previewIframe.src = previewIframe.src;
+      }
+
+      HubUI.toast(`Đã đăng nhập nhanh: ${profile.email || profile.username} (${profile.role})`);
+    } catch (err) {
+      HubUI.toast(`Không thể đăng nhập nhanh: ${err.message}`, 'error');
+    }
+  }
+
+  function clearTestAuthSession() {
+    [
+      'currentUser',
+      'teknoloj_current_admin',
+      'user',
+      'loggedInUser',
+      'authUser',
+      'adminUser',
+      'current_user',
+      'account',
+      'daDangNhap',
+      'isLoggedIn',
+      'loggedIn',
+      'isAdmin'
+    ].forEach((k) => localStorage.removeItem(k));
+    if (previewIframe.src && previewIframe.src !== 'about:blank') {
+      previewIframe.src = previewIframe.src;
+    }
+    HubUI.toast('Đã xóa phiên đăng nhập test trong trình duyệt.', 'info');
+  }
+
+  async function renderQuickAuthDropdown() {
+    if (!quickAuthDropdownMenu || !state.activeRepoId) return;
+    quickAuthDropdownMenu.innerHTML = '<div class="p-2 text-secondary small"><span class="spinner-border spinner-border-sm me-2"></span>Đang quét tài khoản...</div>';
+
+    const hints = await HubAPI.getAuthHints(state.activeRepoId).catch(() => ({
+      accounts: [],
+      storageKeys: []
+    }));
+    state.authHints = hints;
+
+    const accounts = Array.isArray(hints.accounts) ? hints.accounts : [];
+    const htmlFiles = (state.treeData && state.treeData.htmlFiles) || [];
+    const specialPages = htmlFiles.filter((f) =>
+      /(admin|login|dangnhap|register|dangky|index|home|trangchu)/i.test(f)
+    );
+
+    const accountsHtml =
+      accounts.length > 0
+        ? accounts
+            .map((acc, idx) => {
+              const displayId = acc.email || acc.username || acc.name || `User #${idx + 1}`;
+              const subParts = [];
+              if (acc.name && acc.name !== displayId) subParts.push(acc.name);
+              if (acc.username && acc.email) subParts.push(acc.username);
+              if (acc.password) subParts.push(`MK: ${acc.password}`);
+              const sourceTag = acc.sourceFile
+                ? `<span class="text-secondary font-mono" style="font-size: 0.66rem;" title="Đọc từ ${HubUI.escapeHtml(acc.sourceFile)}"><i class="bi bi-filetype-${acc.sourceKind === 'json' ? 'json text-success' : 'js'} me-1"></i>${HubUI.escapeHtml(acc.sourceFile)}</span>`
+                : '';
+
+              return `
+                <div class="quick-account-item">
+                  <div class="min-w-0 flex-grow-1">
+                    <div class="d-flex align-items-center gap-1">
+                      <span class="small fw-semibold text-truncate">${HubUI.escapeHtml(displayId)}</span>
+                      <span class="badge bg-light text-dark border font-mono" style="font-size: 0.65rem;">${HubUI.escapeHtml(acc.role || 'user')}</span>
+                    </div>
+                    ${subParts.length ? `<div class="text-secondary font-mono text-truncate" style="font-size: 0.7rem;">${HubUI.escapeHtml(subParts.join(' • '))}</div>` : ''}
+                    ${sourceTag ? `<div class="text-truncate">${sourceTag}</div>` : ''}
+                  </div>
+                  <div class="d-inline-flex gap-1 flex-shrink-0">
+                    ${
+                      acc.password
+                        ? `<button type="button" class="btn btn-sm btn-surface py-0 px-1" data-qa-copy="${HubUI.escapeHtml(acc.password)}" title="Copy mật khẩu"><i class="bi bi-clipboard"></i></button>`
+                        : ''
+                    }
+                    <button type="button" class="btn btn-sm btn-accent py-0 px-2" data-qa-login-idx="${idx}" title="Đăng nhập nhanh bằng tài khoản này">Vào</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+        : '<div class="px-2 py-1 small text-secondary">Không tìm thấy tài khoản con nào trong các file .json / .js của bài này.</div>';
+
+    const pagesHtml =
+      specialPages.length > 0
+        ? `<div class="d-flex flex-wrap gap-1 px-1 mb-2">${specialPages
+            .slice(0, 6)
+            .map(
+              (p) =>
+                `<button type="button" class="btn btn-sm btn-surface py-0 px-2 font-mono" style="font-size: 0.74rem;" data-qa-jump-page="${HubUI.escapeHtml(p)}">${HubUI.escapeHtml(p)}</button>`
+            )
+            .join('')}</div>`
+        : '';
+
+    quickAuthDropdownMenu.innerHTML = `
+      <div class="d-grid gap-1 mb-2">
+        <button type="button" class="btn btn-sm btn-accent d-flex align-items-center justify-content-center gap-1" data-qa-login-admin="true">
+          <i class="bi bi-shield-check"></i>
+          <span>Đăng nhập nhanh bằng Admin</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-surface d-flex align-items-center justify-content-center gap-1" data-qa-logout="true">
+          <i class="bi bi-box-arrow-right text-danger"></i>
+          <span>Đăng xuất test</span>
+        </button>
+      </div>
+
+      ${pagesHtml ? `<div class="quick-auth-section-title">Chuyển nhanh trang trong bài</div>${pagesHtml}` : ''}
+
+      <div class="quick-auth-section-title d-flex justify-content-between">
+        <span>Tài khoản trong bài (${accounts.length})</span>
+      </div>
+      <div>${accountsHtml}</div>
+    `;
+  }
+
+  if (btnQuickAdminMenu) {
+    btnQuickAdminMenu.addEventListener('show.bs.dropdown', renderQuickAuthDropdown);
+  }
+
+  if (quickAuthDropdownMenu) {
+    quickAuthDropdownMenu.addEventListener('click', async (e) => {
+      const loginAdminBtn = e.target.closest('[data-qa-login-admin]');
+      if (loginAdminBtn) {
+        await quickLoginAccount(null);
+        return;
+      }
+
+      const logoutBtn = e.target.closest('[data-qa-logout]');
+      if (logoutBtn) {
+        clearTestAuthSession();
+        return;
+      }
+
+      const loginIdxBtn = e.target.closest('[data-qa-login-idx]');
+      if (loginIdxBtn) {
+        const idx = Number(loginIdxBtn.dataset.qaLoginIdx);
+        const acc = state.authHints && state.authHints.accounts && state.authHints.accounts[idx];
+        if (acc) await quickLoginAccount(acc);
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-qa-copy]');
+      if (copyBtn) {
+        try {
+          await navigator.clipboard.writeText(copyBtn.dataset.qaCopy);
+          HubUI.toast(`Đã copy mật khẩu: ${copyBtn.dataset.qaCopy}`);
+        } catch {
+          HubUI.toast('Không thể copy tự động.', 'error');
+        }
+        return;
+      }
+
+      const jumpBtn = e.target.closest('[data-qa-jump-page]');
+      if (jumpBtn && state.treeData && state.treeData.repo) {
+        const page = jumpBtn.dataset.qaJumpPage;
+        if (htmlPageSelect) htmlPageSelect.value = page;
+        loadPreviewPage(state.treeData.repo.folder, page);
+      }
+    });
+  }
+
+  if (btnFabAdminLogin) {
+    btnFabAdminLogin.addEventListener('click', () => quickLoginAccount(null));
+  }
+  if (btnToggleFocusPreview) {
+    btnToggleFocusPreview.addEventListener('click', () => setFocusPreviewMode(true));
+  }
+  if (btnExitFocusPreview) {
+    btnExitFocusPreview.addEventListener('click', () => setFocusPreviewMode(false));
+  }
 
   btnSwitchToCodeFromEmpty.addEventListener('click', () => {
     setWorkspaceMode('code');
@@ -1657,7 +2985,12 @@
     try {
       const res = await HubAPI.syncAllRepos();
       const okCount = (res.results || []).filter((r) => r.ok).length;
-      HubUI.toast(`Hoàn tất đồng bộ ${okCount}/${res.results.length} repository.`);
+      const changedCount = (res.results || []).filter((r) => r.changed).length;
+      HubUI.toast(
+        changedCount > 0
+          ? `Đồng bộ xong ${okCount}/${res.results.length} bài — phát hiện ${changedCount} bài có thay đổi mới!`
+          : `Đồng bộ xong ${okCount}/${res.results.length} bài (không có thay đổi mới).`
+      );
       await loadRepos();
     } catch (err) {
       HubUI.toast(`Lỗi đồng bộ tất cả: ${err.message}`, 'error');

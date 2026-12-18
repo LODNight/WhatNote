@@ -119,7 +119,7 @@
         <span class="wn-badge note-sky">Nhánh Study · Roadmap Lập trình Web & BA</span>
         <h1>Cây Kỹ Năng Kiến Thức Web</h1>
         <p class="sub">
-          Cuộn chuột để đi dọc rễ cây 6 chặng · Bấm vào bất kỳ chặng nào để zoom vào nhánh và lăn cuộn băng chọn bài học.
+          Cuộn chuột để đi dọc rễ cây {STUDY_TRACKS.length} chặng · Bấm vào bất kỳ chặng nào để zoom vào nhánh và lăn cuộn băng chọn bài học.
         </p>
       </div>
 
@@ -154,7 +154,7 @@
     </div>
 
     <!-- Quick Accessible Track Index Below the 3D Tree -->
-    <section class="track-quick-strip" aria-label="Danh sách 6 chặng học">
+    <section class="track-quick-strip" aria-label="Danh sách {STUDY_TRACKS.length} chặng học">
       {#each STUDY_TRACKS as track}
         {@const done = track.lessons.filter((l) => completed[l.id]).length}
         <button

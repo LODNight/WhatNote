@@ -340,7 +340,14 @@
               ${canvaHtml}
             </td>
             <td>
-              ${HubUI.statusBadge(repo.status)}
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                ${HubUI.statusBadge(repo.status)}
+                ${
+                  repo.hasUnreadUpdate
+                    ? `<span class="update-pill-book" title="${HubUI.escapeHtml(repo.lastChangeNote || 'Có thay đổi mới')}"><i class="bi bi-stars"></i>Mới</span>`
+                    : ''
+                }
+              </div>
               ${resourceStats}
             </td>
             <td>
@@ -374,6 +381,11 @@
                     <i class="bi bi-three-dots-vertical"></i>
                   </button>
                   <ul class="dropdown-menu dropdown-menu-end book-dropdown">
+                    ${
+                      repo.hasUnreadUpdate
+                        ? `<li><button type="button" class="dropdown-item text-success" data-action="ack-update" data-id="${HubUI.escapeHtml(repo.id)}"><i class="bi bi-check2-circle"></i><span>Đánh dấu đã check</span></button></li>`
+                        : ''
+                    }
                     ${
                       isCloned
                         ? `<li><a class="dropdown-item" href="${viewUrl}"><i class="bi bi-eye"></i><span>${isApp ? 'Xem giao diện .ui & Tài nguyên' : 'Xem giao diện & Mã nguồn'}</span></a></li>`
@@ -699,8 +711,13 @@
       const parts = u.pathname.split('/').filter(Boolean);
       if (parts.length >= 2) {
         const owner = parts[0];
-        const repoName = parts[1];
+        const repoName = parts[1].replace(/\.git$/i, '');
         const folder = `${owner}-${repoName}`.replace(/[^a-zA-Z0-9._-]/g, '-');
+        if (parts.length >= 4 && parts[2] === 'tree' && repoBranchInput && !repoBranchInput.value.trim()) {
+          repoBranchInput.value = decodeURIComponent(parts.slice(3).join('/'));
+        } else if (parts.length >= 5 && parts[2] === '-' && parts[3] === 'tree' && repoBranchInput && !repoBranchInput.value.trim()) {
+          repoBranchInput.value = decodeURIComponent(parts.slice(4).join('/'));
+        }
         if (!repoStudentInput.value.trim()) repoStudentInput.value = owner;
         if (!repoTitleInput.value.trim()) repoTitleInput.value = `${repoName} (${owner})`;
         if (!repoAuthorInput.value.trim()) repoAuthorInput.value = owner;
@@ -943,6 +960,14 @@
       openEditModal(id);
     } else if (action === 'delete') {
       openDeleteModal(id);
+    } else if (action === 'ack-update') {
+      try {
+        await HubAPI.ackRepoUpdate(id);
+        HubUI.toast('Đã đánh dấu kiểm tra xong bài này.');
+        await loadRepos();
+      } catch (err) {
+        HubUI.toast(err.message, 'error');
+      }
     } else if (action === 'open-folder' || action === 'open-vscode') {
       try {
         const res = await HubAPI.runLocalAction(id, { action });
@@ -985,7 +1010,12 @@
         appendLog(`[${item.ok ? 'OK' : 'LỖI'}] (${item.action}) ${item.folder}: ${item.logs}`);
       });
       const okCount = (res.results || []).filter((r) => r.ok).length;
-      HubUI.toast(`Hoàn tất đồng bộ ${okCount}/${res.results.length} bài làm.`);
+      const changedCount = (res.results || []).filter((r) => r.changed).length;
+      HubUI.toast(
+        changedCount > 0
+          ? `Đồng bộ xong ${okCount}/${res.results.length} bài — ${changedCount} bài có thay đổi mới!`
+          : `Đồng bộ xong ${okCount}/${res.results.length} bài (chưa có thay đổi mới).`
+      );
       await loadRepos();
     } catch (err) {
       appendLog(`[LỖI TỔNG] ${err.message}`);

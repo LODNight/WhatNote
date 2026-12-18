@@ -42,6 +42,25 @@ export interface GcalEventItem {
   _accessRole?: string;
 }
 
+export class GcalApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'GcalApiError';
+    this.status = status;
+  }
+}
+
+export interface TaskEventSource {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  startTime?: string | null; // HH:MM
+  endTime?: string | null; // HH:MM
+  note?: string;
+}
+
 export interface GcalEventDraft {
   summary: string;
   date: string; // YYYY-MM-DD
@@ -166,6 +185,106 @@ export function buildEventPayload(draft: GcalEventDraft): Record<string, unknown
       dateTime: `${draft.date}T${endT}:00+07:00`,
       timeZone: 'Asia/Ho_Chi_Minh'
     };
+  }
+
+  return payload;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Generates a deterministic Google Calendar base32hex event ID ([a-v0-9], 5..1024 chars)
+ * from a WhatNote task ID so retries after an interrupted request return 409 instead of duplicating.
+ */
+export function taskIdToGcalEventId(taskId: string): string {
+  const trimmed = taskId.trim();
+  if (UUID_REGEX.test(trimmed)) {
+    return `a0${trimmed.toLowerCase().replace(/-/g, '')}`;
+  }
+  const hex = Array.from(trimmed)
+    .map((ch) => ch.charCodeAt(0).toString(16).padStart(2, '0'))
+    .join('');
+  const safe = `a1${hex || '0000'}`;
+  return safe.length < 5 ? safe.padEnd(5, '0') : safe.slice(0, 1024);
+}
+
+export function getLocalTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
+  } catch {
+    return 'Asia/Ho_Chi_Minh';
+  }
+}
+
+export function addOneHourClamped(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (h >= 23) return '23:59';
+  return `${String(h + 1).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Builds a Google Calendar event payload from a WhatNote Task.
+ * - Uses a single consistent timezone representation (local/explicit timeZone without hardcoded offset).
+ * - Uses exclusive end.date (date + 1) for all-day tasks.
+ * - In 'patch' mode, explicitly clears opposite date/dateTime/timeZone fields so switching
+ *   between timed and all-day does not trigger Google Calendar 400 errors.
+ */
+export function taskToEventPayload(
+  task: TaskEventSource,
+  mode: 'create' | 'patch' = 'create',
+  timeZone: string = getLocalTimeZone()
+): Record<string, unknown> {
+  const summary = task.title.trim();
+  if (!summary) {
+    throw new Error('Tên công việc không được để trống.');
+  }
+
+  const trimmedNote = task.note?.trim() ?? '';
+  const payload: Record<string, unknown> = {
+    summary,
+    description: mode === 'patch' ? trimmedNote : trimmedNote || undefined
+  };
+
+  if (mode === 'create') {
+    payload.id = taskIdToGcalEventId(task.id);
+  }
+
+  const startT = task.startTime?.trim() || null;
+  if (startT) {
+    const endT = task.endTime?.trim() || addOneHourClamped(startT);
+    if (endT <= startT) {
+      throw new Error('Giờ kết thúc phải sau giờ bắt đầu.');
+    }
+    if (mode === 'patch') {
+      payload.start = {
+        date: null,
+        dateTime: `${task.date}T${startT}:00`,
+        timeZone
+      };
+      payload.end = {
+        date: null,
+        dateTime: `${task.date}T${endT}:00`,
+        timeZone
+      };
+    } else {
+      payload.start = {
+        dateTime: `${task.date}T${startT}:00`,
+        timeZone
+      };
+      payload.end = {
+        dateTime: `${task.date}T${endT}:00`,
+        timeZone
+      };
+    }
+  } else {
+    const endDate = shiftIsoDate(task.date, 1);
+    if (mode === 'patch') {
+      payload.start = { date: task.date, dateTime: null, timeZone: null };
+      payload.end = { date: endDate, dateTime: null, timeZone: null };
+    } else {
+      payload.start = { date: task.date };
+      payload.end = { date: endDate };
+    }
   }
 
   return payload;
@@ -300,7 +419,7 @@ async function gcalFetch<T>(token: string, path: string, init?: RequestInit): Pr
 
   if (res.status === 401) {
     clearToken();
-    throw new Error('Phiên Google Calendar đã hết hạn. Vui lòng bấm "Kết nối lại".');
+    throw new GcalApiError('Phiên Google Calendar đã hết hạn. Vui lòng bấm "Kết nối lại".', 401);
   }
 
   if (res.status === 204) {
@@ -310,7 +429,7 @@ async function gcalFetch<T>(token: string, path: string, init?: RequestInit): Pr
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = data?.error?.message || `Lỗi Google Calendar API (${res.status})`;
-    throw new Error(msg);
+    throw new GcalApiError(msg, res.status);
   }
   return data as T;
 }
@@ -425,4 +544,79 @@ export async function deleteEvent(
   await gcalFetch<void>(token, `/calendars/${encodedCal}/events/${encodedEv}`, {
     method: 'DELETE'
   });
+}
+
+/**
+ * Creates a Google Calendar event for a WhatNote task using a deterministic base32hex ID.
+ * Handles 409 Conflict (already created or previously cancelled) by PATCHing with status='confirmed'.
+ */
+export async function upsertTaskEvent(
+  token: string,
+  calendarId: string,
+  task: TaskEventSource,
+  timeZone?: string
+): Promise<GcalEventItem> {
+  const encodedCal = encodeURIComponent(calendarId);
+  const createPayload = taskToEventPayload(task, 'create', timeZone);
+  const eventId = createPayload.id as string;
+
+  try {
+    const created = await gcalFetch<GcalEventItem>(token, `/calendars/${encodedCal}/events`, {
+      method: 'POST',
+      body: JSON.stringify(createPayload)
+    });
+    if (created.status === 'cancelled') {
+      const patchPayload = { ...taskToEventPayload(task, 'patch', timeZone), status: 'confirmed' };
+      return gcalFetch<GcalEventItem>(
+        token,
+        `/calendars/${encodedCal}/events/${encodeURIComponent(created.id || eventId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(patchPayload)
+        }
+      );
+    }
+    return created;
+  } catch (err) {
+    if (err instanceof GcalApiError && err.status === 409) {
+      const patchPayload = { ...taskToEventPayload(task, 'patch', timeZone), status: 'confirmed' };
+      return gcalFetch<GcalEventItem>(
+        token,
+        `/calendars/${encodedCal}/events/${encodeURIComponent(eventId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(patchPayload)
+        }
+      );
+    }
+    throw err;
+  }
+}
+
+/**
+ * Updates an existing Google Calendar event linked to a WhatNote task.
+ * Throws GcalApiError(410) if the remote event is already cancelled so the caller can unlink cleanly.
+ */
+export async function updateTaskEvent(
+  token: string,
+  calendarId: string,
+  eventId: string,
+  task: TaskEventSource,
+  timeZone?: string
+): Promise<GcalEventItem> {
+  const encodedCal = encodeURIComponent(calendarId);
+  const encodedEv = encodeURIComponent(eventId);
+  const patchPayload = taskToEventPayload(task, 'patch', timeZone);
+  const updated = await gcalFetch<GcalEventItem>(
+    token,
+    `/calendars/${encodedCal}/events/${encodedEv}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patchPayload)
+    }
+  );
+  if (updated.status === 'cancelled') {
+    throw new GcalApiError('Sự kiện đã bị hủy trên Google Calendar.', 410);
+  }
+  return updated;
 }

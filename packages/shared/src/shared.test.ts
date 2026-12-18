@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   BackupBundleSchema,
+  TaskSchema,
   TransactionSchema,
   calcGoalProgress,
+  formatTaskTimeRange,
   formatVnd,
   nextRecurrenceDate,
   summarizeMonthTransactions,
@@ -130,5 +132,52 @@ describe('@whatnote/shared', () => {
       goals: []
     });
     expect(bundle.success).toBe(true);
+  });
+
+  it('validates optional task startTime/endTime and formats task time ranges', () => {
+    const baseTask = {
+      id: '550e8400-e29b-41d4-a716-446655440010',
+      title: 'Dạy lớp JSA18',
+      date: '2026-12-18',
+      createdAt: '2026-12-18T05:00:00.000Z',
+      updatedAt: '2026-12-18T05:00:00.000Z',
+      deletedAt: null
+    };
+
+    const withoutTime = TaskSchema.parse(baseTask);
+    expect(withoutTime.startTime).toBeNull();
+    expect(withoutTime.endTime).toBeNull();
+    expect(formatTaskTimeRange(withoutTime)).toBe('');
+
+    const withTime = TaskSchema.parse({
+      ...baseTask,
+      startTime: '19:00',
+      endTime: '21:00'
+    });
+    expect(withTime.startTime).toBe('19:00');
+    expect(withTime.endTime).toBe('21:00');
+    expect(formatTaskTimeRange(withTime)).toBe('19:00 – 21:00');
+    expect(formatTaskTimeRange({ startTime: '08:30', endTime: null })).toBe('08:30');
+
+    const invalidTime = TaskSchema.safeParse({ ...baseTask, startTime: '25:99' });
+    expect(invalidTime.success).toBe(false);
+
+    // Backwards-compatible default for Google Calendar link & color fields
+    expect(withoutTime.gcalEventId).toBeNull();
+    expect(withoutTime.gcalCalendarId).toBeNull();
+    expect(withoutTime.color).toBeNull();
+
+    const linkedTask = TaskSchema.parse({
+      ...baseTask,
+      color: 'peach',
+      gcalEventId: 'a0550e8400e29b41d4a716446655440010',
+      gcalCalendarId: 'primary'
+    });
+    expect(linkedTask.color).toBe('peach');
+    expect(linkedTask.gcalEventId).toBe('a0550e8400e29b41d4a716446655440010');
+    expect(linkedTask.gcalCalendarId).toBe('primary');
+
+    const invalidColor = TaskSchema.safeParse({ ...baseTask, color: 'neon-green' });
+    expect(invalidColor.success).toBe(false);
   });
 });

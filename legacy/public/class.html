@@ -181,6 +181,10 @@
                     <i class="bi bi-arrow-left"></i>
                     <span>Tất cả lớp học</span>
                   </button>
+                  <button type="button" class="btn btn-sm btn-accent d-none align-items-center gap-1" id="btnAckClassUpdates" title="Đánh dấu toàn bộ thay đổi mới trong lớp này là đã kiểm tra">
+                    <i class="bi bi-check2-all"></i>
+                    <span id="btnAckClassUpdatesLabel">Đã check cả lớp</span>
+                  </button>
                 </div>
                 <h1 class="display-6 mb-1" id="classDetailTitle">Lớp JSA18</h1>
                 <div class="small font-mono text-secondary" id="classDetailMeta">0 học viên • 0 dự án</div>
@@ -213,6 +217,7 @@
               <div class="col-md-6 d-flex flex-wrap align-items-center justify-content-md-end gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-1" id="filterPills">
                   <button type="button" class="filter-pill active" data-filter="all">Tất cả (<span id="countAll">0</span>)</button>
+                  <button type="button" class="filter-pill" data-filter="updated">Có thay đổi (<span id="countUpdated">0</span>)</button>
                   <button type="button" class="filter-pill" data-filter="cloned">Đã clone (<span id="countCloned">0</span>)</button>
                   <button type="button" class="filter-pill" data-filter="pending">Chưa clone (<span id="countPending">0</span>)</button>
                   <button type="button" class="filter-pill" data-filter="has-canva">Có Canva (<span id="countCanva">0</span>)</button>
@@ -279,8 +284,8 @@
   </div>
 
   <!-- Workspace View (Live Preview + Folder Tree + Code Viewer) -->
-  <section id="workspaceView" class="py-3 px-2 px-lg-3 d-none">
-    <div class="workspace-shell">
+  <section id="workspaceView" class="py-1 px-1 d-none">
+    <div class="workspace-shell" id="workspaceShell">
       <!-- Workspace Top Toolbar -->
       <div class="workspace-toolbar">
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -291,6 +296,12 @@
 
           <select id="wsRepoSelect" class="form-select form-select-sm font-mono" style="width: auto; min-width: 220px;" aria-label="Chọn bài cần xem">
           </select>
+
+          <div class="d-none align-items-center gap-1" id="wsBranchWrap" title="Chuyển nhanh branch để xem giao diện & mã nguồn">
+            <i class="bi bi-diagram-2 text-secondary"></i>
+            <select id="wsBranchSelect" class="form-select form-select-sm font-mono" style="width: auto; max-width: 170px;" aria-label="Chọn branch">
+            </select>
+          </div>
 
           <span class="folder-chip d-none d-xl-inline-flex" id="wsFolderBadge">
             <i class="bi bi-folder-fill text-warning"></i>
@@ -322,6 +333,10 @@
         </div>
 
         <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-accent d-none align-items-center gap-1" id="btnWsAckUpdate" title="Đánh dấu bài này đã được kiểm tra">
+            <i class="bi bi-check2-circle"></i>
+            <span class="d-none d-sm-inline">Đã check</span>
+          </button>
           <button type="button" class="btn btn-sm btn-surface d-inline-flex align-items-center gap-1" id="btnWsSync" title="Kéo code mới nhất từ GitHub">
             <i class="bi bi-arrow-repeat"></i>
             <span class="d-none d-sm-inline">Cập nhật</span>
@@ -405,11 +420,45 @@
               <button type="button" class="btn btn-sm btn-surface" id="btnReloadPreview" title="Tải lại giao diện">
                 <i class="bi bi-arrow-clockwise"></i>
               </button>
+              <div class="dropdown">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-surface dropdown-toggle d-inline-flex align-items-center gap-1"
+                  id="btnQuickAdminMenu"
+                  data-bs-toggle="dropdown"
+                  data-bs-auto-close="outside"
+                  data-bs-popper-config='{"strategy":"fixed"}'
+                  aria-expanded="false"
+                  title="Đăng nhập nhanh Admin, xem tài khoản & chuyển trang"
+                >
+                  <i class="bi bi-person-badge text-primary"></i>
+                  <span class="d-none d-md-inline">Đăng nhập Admin</span>
+                </button>
+                <div class="dropdown-menu dropdown-menu-end quick-auth-menu" id="quickAuthDropdownMenu">
+                  <div class="p-2 text-secondary small">Đang quét tài khoản...</div>
+                </div>
+              </div>
+              <button type="button" class="btn btn-sm btn-surface" id="btnToggleFocusPreview" title="Mở rộng tối đa khung bài làm">
+                <i class="bi bi-arrows-fullscreen"></i>
+              </button>
               <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-accent d-inline-flex align-items-center gap-1" id="btnOpenNewTab">
                 <i class="bi bi-box-arrow-up-right"></i>
                 <span class="d-none d-sm-inline">Mở tab mới</span>
               </a>
             </div>
+          </div>
+
+          <div class="preview-focus-fab d-none" id="previewFocusFab">
+            <button type="button" class="btn btn-sm btn-surface py-1 px-2" id="btnFabAdminLogin" title="Đăng nhập nhanh bằng Admin">
+              <i class="bi bi-person-badge text-primary"></i>
+              <span class="d-none d-sm-inline">Admin</span>
+            </button>
+            <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-surface py-1 px-2" id="btnFabOpenTab" title="Mở tab mới">
+              <i class="bi bi-box-arrow-up-right"></i>
+            </a>
+            <button type="button" class="btn btn-sm btn-accent py-1 px-2" id="btnExitFocusPreview" title="Hiện lại thanh công cụ">
+              <i class="bi bi-fullscreen-exit me-1"></i>Hiện thanh điều khiển
+            </button>
           </div>
 
           <div class="preview-stage" id="previewStage">
@@ -510,6 +559,75 @@
       </div>
     </div>
   </section>
+
+  <!-- Project Report Detail Modal -->
+  <div class="modal fade" id="projectReportModal" tabindex="-1" aria-labelledby="reportModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+      <div class="modal-content note-accent-card note-yellow" id="reportModalContent">
+        <div class="modal-header align-items-start gap-3">
+          <div class="min-w-0 flex-grow-1">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2" id="reportModalBadges"></div>
+            <h2 class="modal-title h3 mb-1 text-break" id="reportModalTitle">Báo cáo dự án</h2>
+            <div class="small text-secondary font-mono d-flex flex-wrap align-items-center gap-3" id="reportModalSub"></div>
+          </div>
+          <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+
+        <div class="modal-body d-flex flex-column gap-3" id="reportModalBody">
+          <!-- Populated dynamically by main.js -->
+        </div>
+
+        <div class="modal-footer d-flex flex-wrap align-items-center justify-content-between gap-2" id="reportModalFooter">
+          <!-- Action buttons populated dynamically by main.js -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connected HTML Pages Tree Modal -->
+  <div class="modal fade pages-tree-modal" id="htmlPagesTreeModal" tabindex="-1" aria-labelledby="pagesTreeModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+      <div class="modal-content note-accent-card note-yellow" id="pagesTreeModalContent">
+        <div class="modal-header align-items-start gap-3">
+          <div class="min-w-0 flex-grow-1">
+            <h2 class="modal-title h4 mb-1" id="pagesTreeModalTitle">Cây trang giao diện</h2>
+            <div class="small text-secondary font-mono" id="pagesTreeModalSub">0 trang HTML</div>
+          </div>
+          <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="modal" aria-label="Đóng"></button>
+        </div>
+
+        <div class="modal-body d-flex flex-column gap-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group input-group-sm flex-grow-1" style="min-width: 200px;">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input
+                type="search"
+                id="pagesTreeSearchInput"
+                class="form-control"
+                placeholder="Tìm tên trang hoặc thư mục..."
+                aria-label="Tìm trang giao diện"
+              />
+            </div>
+            <button type="button" class="btn btn-sm btn-surface" id="btnPagesTreeExpandAll" title="Mở rộng tất cả thư mục">
+              <i class="bi bi-arrows-expand me-1"></i>Mở hết
+            </button>
+            <button type="button" class="btn btn-sm btn-surface" id="btnPagesTreeCollapseAll" title="Thu gọn tất cả thư mục">
+              <i class="bi bi-arrows-collapse me-1"></i>Thu gọn
+            </button>
+          </div>
+
+          <div class="pages-tree-canvas" id="pagesTreeContainer">
+            <!-- Connected tree rendered here -->
+          </div>
+        </div>
+
+        <div class="modal-footer d-flex align-items-center justify-content-between gap-2">
+          <span class="small text-secondary"><i class="bi bi-cursor me-1"></i>Nhấn vào một tệp <code>.html</code> để mở thẳng giao diện.</span>
+          <button type="button" class="btn btn-sm btn-surface" data-bs-dismiss="modal">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>

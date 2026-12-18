@@ -89,6 +89,41 @@ window.HubAPI = {
       method: 'POST',
       body: JSON.stringify({ path: folderPath })
     });
+  },
+
+  ackRepoUpdate(id) {
+    return this.request(`/api/repos/${encodeURIComponent(id)}/ack-update`, {
+      method: 'POST'
+    });
+  },
+
+  ackClassUpdates(className) {
+    return this.request(`/api/classes/${encodeURIComponent(className)}/ack-updates`, {
+      method: 'POST'
+    });
+  },
+
+  getAuthHints(id) {
+    return this.request(`/api/repos/${encodeURIComponent(id)}/auth-hints`);
+  },
+
+  getBranches(id, refresh = false) {
+    return this.request(
+      `/api/repos/${encodeURIComponent(id)}/branches${refresh ? '?refresh=1' : ''}`
+    );
+  },
+
+  getBranchDiff(id, base, compare) {
+    return this.request(
+      `/api/repos/${encodeURIComponent(id)}/branch-diff?base=${encodeURIComponent(base)}&compare=${encodeURIComponent(compare)}`
+    );
+  },
+
+  checkoutBranch(id, branch) {
+    return this.request(`/api/repos/${encodeURIComponent(id)}/checkout-branch`, {
+      method: 'POST',
+      body: JSON.stringify({ branch })
+    });
   }
 };
 

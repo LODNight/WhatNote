@@ -78,7 +78,7 @@ legacy/          WhatNote bản cũ, giữ nguyên để vẫn chạy được c
 
 **Mục tiêu:** có khung dự án và không làm mất WhatNote đang chạy.
 
-- Đổi tên folder `ad` thành `WhatNote` (đóng workspace rồi đổi tay).
+- Đã đổi tên thư mục dự án thành `WhatNote`.
 - Sao lưu dự án, chạy `git init`, đưa `data/` và `sources/` vào `.gitignore` để không lộ dữ liệu học viên.
 - Sửa server cũ để chỉ nghe ở `127.0.0.1` (hiện `server.listen(PORT)` đang nghe trên mọi địa chỉ mạng, máy khác cùng Wi-Fi có thể gọi `run-python`).
 - Chuyển code cũ vào `legacy/` cùng `data/` và `sources/`, cập nhật `start.bat` cho đúng đường dẫn.

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 // --- Common schemas ---
 export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày phải có dạng YYYY-MM-DD');
+export const IsoTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải có dạng HH:MM');
 export const IsoDateTimeSchema = z.string().min(10);
 export const StickyColorSchema = z.enum(['yellow', 'mint', 'sky', 'lavender', 'peach', 'rose']);
 export type StickyColor = z.infer<typeof StickyColorSchema>;
@@ -55,10 +56,15 @@ export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
 export const TaskSchema = BaseRecordSchema.extend({
   title: z.string().trim().min(1, 'Tên công việc không được để trống').max(200),
   date: IsoDateSchema,
+  startTime: IsoTimeSchema.nullable().optional().default(null),
+  endTime: IsoTimeSchema.nullable().optional().default(null),
+  gcalEventId: z.string().min(1).nullable().optional().default(null),
+  gcalCalendarId: z.string().min(1).nullable().optional().default(null),
   completed: z.boolean().default(false),
   completedAt: IsoDateTimeSchema.nullable().default(null),
   recurrence: RecurrenceSchema.default('none'),
   priority: TaskPrioritySchema.default('normal'),
+  color: StickyColorSchema.nullable().optional().default(null),
   note: z.string().trim().max(400).default('')
 });
 export type Task = z.infer<typeof TaskSchema>;
@@ -126,6 +132,11 @@ export function nextRecurrenceDate(dateIso: string, recurrence: Recurrence): str
     return getTodayIso(new Date(y, targetMonth, clampedDay));
   }
   return null;
+}
+
+export function formatTaskTimeRange(task: Pick<Task, 'startTime' | 'endTime'>): string {
+  if (!task.startTime) return '';
+  return task.endTime ? `${task.startTime} – ${task.endTime}` : task.startTime;
 }
 
 export function formatVnd(amount: number): string {

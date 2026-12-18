@@ -4,6 +4,8 @@
   import WebAnatomy3D from './WebAnatomy3D.svelte';
   import LayoutPatternsLab from './LayoutPatternsLab.svelte';
   import BaDiagramStudio from './BaDiagramStudio.svelte';
+  import ThreeJsPlaygroundLab from './ThreeJsPlaygroundLab.svelte';
+  import DeepDiveLessonSections from './DeepDiveLessonSections.svelte';
   import ModalDialog from '../ModalDialog.svelte';
 
   let {
@@ -196,6 +198,12 @@
     <BaDiagramStudio initialMode="erd" />
   {:else if lesson.interactiveKind === 'be-oauth' || lesson.interactiveKind === 'net-http'}
     <BaDiagramStudio initialMode="oauth" />
+  {:else if lesson.interactiveKind === 'lab-threejs'}
+    <ThreeJsPlaygroundLab />
+  {/if}
+
+  {#if lesson.deepDive}
+    <DeepDiveLessonSections deepDive={lesson.deepDive} accentColor={track.color} />
   {/if}
 
   <!-- Clean Full-Width Reading Stack (Key Takeaways + Quick Quiz) -->

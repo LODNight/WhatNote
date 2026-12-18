@@ -124,9 +124,28 @@ function parseGitUrlInfo(rawUrl) {
   }
   const parts = parsed.pathname.split('/').filter(Boolean);
   const owner = parts[0] || 'repo';
-  const repoName = parts[1] || 'project';
+  const repoName = (parts[1] || 'project').replace(/\.git$/i, '');
+
+  let normalizedUrl = cleaned;
+  let extractedBranch = '';
+
+  // Support GitHub/Gitea URLs pasted with /tree/<branch> or /blob/<branch>/...
+  if (parts.length >= 3 && (parts[2] === 'tree' || parts[2] === 'blob' || parts[2] === 'commits')) {
+    normalizedUrl = `${parsed.origin}/${owner}/${repoName}`;
+    if (parts[2] === 'tree' && parts.length >= 4) {
+      extractedBranch = decodeURIComponent(parts.slice(3).join('/'));
+    }
+  } else if (parts.length >= 4 && parts[2] === '-' && parts[3] === 'tree') {
+    // Support GitLab URLs pasted with /-/tree/<branch>
+    normalizedUrl = `${parsed.origin}/${owner}/${repoName}`;
+    if (parts.length >= 5) {
+      extractedBranch = decodeURIComponent(parts.slice(4).join('/'));
+    }
+  }
+
   return {
-    normalizedUrl: cleaned,
+    normalizedUrl,
+    extractedBranch,
     owner,
     repoName,
     defaultFolder: sanitizeFolderName(`${owner}-${repoName}`),
@@ -486,6 +505,168 @@ function scanAppResources(repoDir, folderKey) {
   };
 }
 
+function scanProjectAuthHints(repoDir) {
+  if (!repoDir || !fs.existsSync(repoDir) || !fs.statSync(repoDir).isDirectory()) {
+    return { accounts: [], storageKeys: [] };
+  }
+
+  const accounts = [];
+  const seenAccounts = new Set();
+  const storageKeys = new Set();
+  const authKeyPattern = /(current|login|logged|auth|user|admin|session|dangnhap|taikhoan)/i;
+
+  function addAccount(acc) {
+    if (!acc || (!acc.username && !acc.email && !acc.name)) return;
+    const key = `${String(acc.username || '').toLowerCase()}|${String(acc.email || '').toLowerCase()}|${String(acc.sourceFile || '')}`;
+    if (seenAccounts.has(key)) return;
+    seenAccounts.add(key);
+    accounts.push(acc);
+  }
+
+  function extractAccountsFromJsonValue(node, relFile, depth = 0) {
+    if (!node || depth > 5) return;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        extractAccountsFromJsonValue(item, relFile, depth + 1);
+      }
+      return;
+    }
+    if (typeof node !== 'object') return;
+
+    const username = node.username ?? node.userName ?? node.tenDangNhap ?? node.taiKhoan ?? node.account ?? '';
+    const email = node.email ?? node.mail ?? '';
+    const password = node.password ?? node.pass ?? node.matKhau ?? node.mk ?? '';
+    const name = node.fullName ?? node.fullname ?? node.name ?? node.hoTen ?? node.ten ?? '';
+    const role = node.role ?? node.vaiTro ?? node.quyen ?? node.type ?? '';
+
+    const hasIdentity = Boolean(String(username).trim() || String(email).trim());
+    const hasCredentialOrRole = Boolean(
+      String(password).trim() ||
+      String(role).trim() ||
+      node.password !== undefined ||
+      node.matKhau !== undefined
+    );
+
+    if (hasIdentity && hasCredentialOrRole) {
+      addAccount({
+        id: node.id || 1,
+        username: String(username || '').trim(),
+        email: String(email || '').trim(),
+        name: String(name || '').trim(),
+        password: String(password || '').trim(),
+        role: String(role || 'user').trim(),
+        active: node.active !== false && node.trangThai !== false,
+        sourceFile: relFile,
+        sourceKind: 'json'
+      });
+      return;
+    }
+
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') {
+        extractAccountsFromJsonValue(val, relFile, depth + 1);
+      }
+    }
+  }
+
+  function walk(dir, relPrefix = '') {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
+        walk(path.join(dir, entry.name), relPrefix ? `${relPrefix}/${entry.name}` : entry.name);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (ext !== '.js' && ext !== '.json') continue;
+
+      const relFile = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const fullPath = path.join(dir, entry.name);
+      let stat;
+      try {
+        stat = fs.statSync(fullPath);
+      } catch {
+        continue;
+      }
+      if (stat.size > 400 * 1024) continue;
+
+      let content = '';
+      try {
+        content = fs.readFileSync(fullPath, 'utf8');
+      } catch {
+        continue;
+      }
+
+      // 1. Detect localStorage keys related to auth/session
+      const lsMatches = content.matchAll(/localStorage\.(?:get|set)Item\(\s*['"]([^'"]+)['"]/g);
+      for (const m of lsMatches) {
+        if (authKeyPattern.test(m[1])) {
+          storageKeys.add(m[1]);
+        }
+      }
+
+      // 2. Deep-scan JSON user/admin records
+      if (ext === '.json') {
+        try {
+          const parsed = JSON.parse(content);
+          extractAccountsFromJsonValue(parsed, relFile, 0);
+        } catch {
+          // ignore non-standard json
+        }
+      }
+
+      // 3. Detect inline JS account literals (e.g. { username: "admin", email: "...", password: "...", role: "Admin" })
+      if (ext === '.js') {
+        const objMatches = content.matchAll(/\{[^{}]{10,320}(?:username|email|tenDangNhap|taiKhoan)[^{}]{5,220}(?:password|matKhau)[^{}]{0,200}\}/gi);
+        for (const om of objMatches) {
+          const block = om[0];
+          const uMatch = block.match(/(?:username|tenDangNhap|taiKhoan)\s*:\s*['"]([^'"]+)['"]/i);
+          const eMatch = block.match(/email\s*:\s*['"]([^'"]+)['"]/i);
+          const pMatch = block.match(/(?:password|matKhau)\s*:\s*['"]([^'"]+)['"]/i);
+          const rMatch = block.match(/(?:role|vaiTro)\s*:\s*['"]([^'"]+)['"]/i);
+          const nMatch = block.match(/(?:fullName|name|hoTen)\s*:\s*['"]([^'"]+)['"]/i);
+          if (uMatch || eMatch) {
+            addAccount({
+              id: 1,
+              username: uMatch ? uMatch[1] : '',
+              email: eMatch ? eMatch[1] : '',
+              name: nMatch ? nMatch[1] : '',
+              password: pMatch ? pMatch[1] : '',
+              role: rMatch ? rMatch[1] : 'user',
+              active: true,
+              sourceFile: relFile,
+              sourceKind: 'js'
+            });
+          }
+        }
+      }
+    }
+  }
+
+  walk(repoDir, '');
+
+  // Sort: JSON accounts + Admin accounts first
+  accounts.sort((a, b) => {
+    const aAdm = /admin/i.test(`${a.role} ${a.username} ${a.email}`) ? 0 : 1;
+    const bAdm = /admin/i.test(`${b.role} ${b.username} ${b.email}`) ? 0 : 1;
+    if (aAdm !== bAdm) return aAdm - bAdm;
+    const aJson = a.sourceKind === 'json' ? 0 : 1;
+    const bJson = b.sourceKind === 'json' ? 0 : 1;
+    return aJson - bJson;
+  });
+
+  return {
+    accounts: accounts.slice(0, 50),
+    storageKeys: Array.from(storageKeys)
+  };
+}
+
 function runLocalPython(repoDir, relPyPath) {
   return new Promise((resolve) => {
     const fullPy = path.join(repoDir, relPyPath);
@@ -599,6 +780,162 @@ function normalizeOptionalUrl(rawUrl) {
   }
 }
 
+function isValidBranchName(name) {
+  const s = String(name || '').trim();
+  if (!s || s.length > 180) return false;
+  if (s.startsWith('-') || s.startsWith('/') || s.endsWith('/') || s.endsWith('.')) return false;
+  if (s.includes('..') || s.includes('@{') || s.includes('\\') || /\s/.test(s)) return false;
+  return /^[A-Za-z0-9._/-]+$/.test(s);
+}
+
+async function resolveGitBranchRef(repoDir, branchName) {
+  const remoteRef = `refs/remotes/origin/${branchName}`;
+  const checkRemote = await runGit(['show-ref', '--verify', '--quiet', remoteRef], repoDir);
+  if (checkRemote.ok) return `origin/${branchName}`;
+  const localRef = `refs/heads/${branchName}`;
+  const checkLocal = await runGit(['show-ref', '--verify', '--quiet', localRef], repoDir);
+  if (checkLocal.ok) return branchName;
+  return null;
+}
+
+async function listGitBranches(repoDir, forceFetch = false) {
+  const hasGit = fs.existsSync(path.join(repoDir, '.git'));
+  if (!hasGit) {
+    return { isGit: false, currentBranch: '', branches: [] };
+  }
+
+  const headRes = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], repoDir);
+  const currentBranch = headRes.ok ? headRes.stdout.trim() : '';
+
+  const existingRemotes = await runGit(
+    ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'],
+    repoDir
+  );
+  const remoteList = existingRemotes.ok
+    ? existingRemotes.stdout.split('\n').map((s) => s.trim()).filter((s) => s && s !== 'origin/HEAD')
+    : [];
+
+  if (forceFetch || remoteList.length <= 1) {
+    await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], repoDir);
+    await runGit(['fetch', '--depth', '1', '--prune', 'origin'], repoDir);
+  }
+
+  const branchMap = new Map();
+  const fmt = '%(refname:short)|%(objectname:short)|%(committerdate:iso)|%(subject)';
+
+  const remoteRefs = await runGit(['for-each-ref', `--format=${fmt}`, 'refs/remotes/origin'], repoDir);
+  if (remoteRefs.ok && remoteRefs.stdout) {
+    for (const line of remoteRefs.stdout.split('\n')) {
+      if (!line.trim()) continue;
+      const parts = line.split('|');
+      const fullRef = (parts[0] || '').trim();
+      if (!fullRef || fullRef === 'origin/HEAD' || fullRef === 'origin') continue;
+      const shortName = fullRef.replace(/^origin\//, '');
+      branchMap.set(shortName, {
+        name: shortName,
+        ref: fullRef,
+        hash: (parts[1] || '').trim(),
+        date: (parts[2] || '').trim(),
+        subject: parts.slice(3).join('|').trim(),
+        isCurrent: shortName === currentBranch,
+        source: 'remote'
+      });
+    }
+  }
+
+  const localRefs = await runGit(['for-each-ref', `--format=${fmt}`, 'refs/heads'], repoDir);
+  if (localRefs.ok && localRefs.stdout) {
+    for (const line of localRefs.stdout.split('\n')) {
+      if (!line.trim()) continue;
+      const parts = line.split('|');
+      const shortName = (parts[0] || '').trim();
+      if (!shortName) continue;
+      if (!branchMap.has(shortName)) {
+        branchMap.set(shortName, {
+          name: shortName,
+          ref: shortName,
+          hash: (parts[1] || '').trim(),
+          date: (parts[2] || '').trim(),
+          subject: parts.slice(3).join('|').trim(),
+          isCurrent: shortName === currentBranch,
+          source: 'local'
+        });
+      }
+    }
+  }
+
+  const branches = Array.from(branchMap.values()).sort((a, b) => {
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+    if (a.name === 'main' || a.name === 'master') return -1;
+    if (b.name === 'main' || b.name === 'master') return 1;
+    return a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' });
+  });
+
+  return { isGit: true, currentBranch, branches };
+}
+
+function readTextFileSmart(fullPath) {
+  const buf = fs.readFileSync(fullPath);
+  if (buf.length === 0) return '';
+
+  let decoded = '';
+
+  // 1. UTF-8 BOM (EF BB BF)
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    decoded = buf.subarray(3).toString('utf8');
+  }
+  // 2. UTF-16 LE BOM (FF FE)
+  else if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    decoded = buf.subarray(2).toString('utf16le');
+  }
+  // 3. UTF-16 BE BOM (FE FF)
+  else if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const body = Buffer.from(buf.subarray(2));
+    for (let i = 0; i + 1 < body.length; i += 2) {
+      const tmp = body[i];
+      body[i] = body[i + 1];
+      body[i + 1] = tmp;
+    }
+    decoded = body.toString('utf16le');
+  } else {
+    // 4. Heuristic UTF-16 without BOM (check null-byte distribution in first 512 bytes)
+    const sampleLen = Math.min(buf.length, 512);
+    let evenNulls = 0;
+    let oddNulls = 0;
+    for (let i = 0; i < sampleLen; i++) {
+      if (buf[i] === 0x00) {
+        if (i % 2 === 0) evenNulls++;
+        else oddNulls++;
+      }
+    }
+    const pairs = Math.floor(sampleLen / 2);
+    if (pairs >= 4 && oddNulls > pairs * 0.3 && evenNulls < pairs * 0.1) {
+      decoded = buf.toString('utf16le');
+    } else if (pairs >= 4 && evenNulls > pairs * 0.3 && oddNulls < pairs * 0.1) {
+      const swapped = Buffer.from(buf);
+      for (let i = 0; i + 1 < swapped.length; i += 2) {
+        const tmp = swapped[i];
+        swapped[i] = swapped[i + 1];
+        swapped[i + 1] = tmp;
+      }
+      decoded = swapped.toString('utf16le');
+    } else {
+      // 5. Try strict UTF-8; fall back to Windows-1258 (Vietnamese legacy) / Windows-1252
+      try {
+        decoded = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+      } catch {
+        try {
+          decoded = new TextDecoder('windows-1258').decode(buf);
+        } catch {
+          decoded = buf.toString('latin1');
+        }
+      }
+    }
+  }
+
+  return decoded.replace(/^\uFEFF/, '').normalize('NFC');
+}
+
 function enrichRepo(repo) {
   const repoDir = resolveRepoDir(repo);
   const scan = scanRepoDisk(repoDir);
@@ -618,6 +955,9 @@ function enrichRepo(repo) {
     resolvedDir: repoDir,
     studentName: (repo.studentName || repo.title || repo.author || 'Chưa phân loại').trim(),
     canvaUrl: (repo.canvaUrl || '').trim(),
+    hasUnreadUpdate: Boolean(repo.hasUnreadUpdate),
+    lastChangedAt: repo.lastChangedAt || null,
+    lastChangeNote: repo.lastChangeNote || '',
     status: effectiveStatus,
     existsOnDisk: scan.existsOnDisk,
     fileCount: scan.fileCount,
@@ -643,20 +983,45 @@ async function syncSingleRepo(repoId) {
     return { statusCode: 404, payload: { error: 'Không tìm thấy repository.' } };
   }
 
-  const repo = repos[idx];
+  let repo = repos[idx];
+  if (repo.sourceType !== 'local' && repo.url) {
+    const parsedGit = parseGitUrlInfo(repo.url);
+    if (parsedGit && (parsedGit.normalizedUrl !== repo.url || (!repo.branch && parsedGit.extractedBranch))) {
+      repo = {
+        ...repo,
+        url: parsedGit.normalizedUrl,
+        branch: repo.branch || parsedGit.extractedBranch || ''
+      };
+      repos[idx] = repo;
+      writeRepos(repos);
+    }
+  }
+
   if (repo.sourceType === 'local') {
     const targetDir = resolveRepoDir(repo);
+    const beforeScan = scanRepoDisk(targetDir);
     if (repo.localMode === 'copy' && repo.localPath && fs.existsSync(repo.localPath)) {
       if (isInsideDir(SOURCES_DIR, targetDir) && targetDir !== path.resolve(SOURCES_DIR)) {
         fs.rmSync(targetDir, { recursive: true, force: true });
         copyProjectFolder(repo.localPath, targetDir);
       }
     }
-    const exists = fs.existsSync(targetDir);
+    const afterScan = scanRepoDisk(targetDir);
+    const exists = afterScan.existsOnDisk;
+    const changed =
+      exists &&
+      (beforeScan.fileCount !== afterScan.fileCount ||
+        beforeScan.totalBytes !== afterScan.totalBytes);
+    const nowIso = new Date().toISOString();
     repos[idx] = {
       ...repo,
       status: exists ? 'cloned' : 'error',
-      lastSyncedAt: new Date().toISOString(),
+      lastSyncedAt: nowIso,
+      hasUnreadUpdate: changed ? true : Boolean(repo.hasUnreadUpdate),
+      lastChangedAt: changed ? nowIso : repo.lastChangedAt || null,
+      lastChangeNote: changed
+        ? `Cập nhật thư mục (${afterScan.fileCount} files)`
+        : repo.lastChangeNote || '',
       lastError: exists ? null : `Không tìm thấy thư mục: ${targetDir}`
     };
     writeRepos(repos);
@@ -664,9 +1029,10 @@ async function syncSingleRepo(repoId) {
       statusCode: exists ? 200 : 404,
       payload: {
         ok: exists,
+        changed,
         action: 'rescan',
         logs: exists
-          ? `Đã quét lại thư mục local: ${targetDir}`
+          ? `Đã quét lại thư mục local: ${targetDir}${changed ? ' (phát hiện có thay đổi)' : ''}`
           : `Không tìm thấy thư mục: ${targetDir}`,
         repo: enrichRepo(repos[idx])
       }
@@ -725,11 +1091,23 @@ async function syncSingleRepo(repoId) {
       lastCommit = { hash, message, date };
     }
 
+    const prevHash = repo.lastCommit && repo.lastCommit.hash ? repo.lastCommit.hash : null;
+    const newHash = lastCommit && lastCommit.hash ? lastCommit.hash : null;
+    const changed = action === 'clone' || (Boolean(newHash) && newHash !== prevHash);
+    const nowIso = new Date().toISOString();
+
     repos[idx] = {
       ...repo,
       status: 'cloned',
-      lastSyncedAt: new Date().toISOString(),
+      lastSyncedAt: nowIso,
       lastCommit,
+      hasUnreadUpdate: changed ? true : Boolean(repo.hasUnreadUpdate),
+      lastChangedAt: changed ? nowIso : repo.lastChangedAt || null,
+      lastChangeNote: changed
+        ? action === 'clone'
+          ? 'Mới clone về máy'
+          : `Commit mới ${newHash}${lastCommit && lastCommit.message ? `: ${lastCommit.message}` : ''}`
+        : repo.lastChangeNote || '',
       lastError: null
     };
     writeRepos(repos);
@@ -738,6 +1116,7 @@ async function syncSingleRepo(repoId) {
       statusCode: 200,
       payload: {
         ok: true,
+        changed,
         action,
         logs: logs || (action === 'clone' ? 'Cloned successfully.' : 'Already up to date.'),
         repo: enrichRepo(repos[idx])
@@ -902,6 +1281,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { classColors: readClassColors() });
     }
 
+    const classAckMatch = pathname.match(/^\/api\/classes\/([^/]+)\/ack-updates$/);
+    if (classAckMatch && method === 'POST') {
+      const className = decodeURIComponent(classAckMatch[1]).trim();
+      const repos = readRepos();
+      let count = 0;
+      const updated = repos.map((r) => {
+        if ((r.category || 'Chung').trim() === className && r.hasUnreadUpdate) {
+          count++;
+          return { ...r, hasUnreadUpdate: false };
+        }
+        return r;
+      });
+      writeRepos(updated);
+      return sendJson(res, 200, { ok: true, className, clearedCount: count });
+    }
+
     const classMatch = pathname.match(/^\/api\/classes\/([^/]+)$/);
     if (classMatch && method === 'PUT') {
       const className = decodeURIComponent(classMatch[1]).trim();
@@ -1031,7 +1426,7 @@ const server = http.createServer(async (req, res) => {
         canvaUrl: canvaCheck.value,
         folder,
         description: (body.description || '').trim(),
-        branch: (body.branch || '').trim(),
+        branch: (body.branch || urlInfo.extractedBranch || '').trim(),
         status: 'pending',
         lastSyncedAt: null,
         lastCommit: null,
@@ -1063,6 +1458,7 @@ const server = http.createServer(async (req, res) => {
           folder: repo.folder,
           title: repo.title,
           ok: syncRes.statusCode === 200,
+          changed: Boolean(syncRes.payload && syncRes.payload.changed),
           action: syncRes.payload.action,
           logs: syncRes.payload.logs || syncRes.payload.error
         });
@@ -1072,7 +1468,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Dynamic /api/repos/:id routes
-    const repoMatch = pathname.match(/^\/api\/repos\/([^/]+)(?:\/(sync|tree|file|resources|action))?$/);
+    const repoMatch = pathname.match(/^\/api\/repos\/([^/]+)(?:\/(sync|tree|file|resources|action|ack-update|auth-hints|branches|branch-diff|checkout-branch))?$/);
     if (repoMatch) {
       const repoId = decodeURIComponent(repoMatch[1]);
       const subAction = repoMatch[2] || null;
@@ -1080,6 +1476,173 @@ const server = http.createServer(async (req, res) => {
       if (subAction === 'sync' && method === 'POST') {
         const syncRes = await syncSingleRepo(repoId);
         return sendJson(res, syncRes.statusCode, syncRes.payload);
+      }
+
+      if (subAction === 'branches' && method === 'GET') {
+        const repos = readRepos();
+        const repo = repos.find((r) => r.id === repoId);
+        if (!repo) return sendJson(res, 404, { error: 'Không tìm thấy repository.' });
+        const repoDir = resolveRepoDir(repo);
+        if (!fs.existsSync(repoDir)) {
+          return sendJson(res, 200, { ok: true, isGit: false, currentBranch: '', branches: [] });
+        }
+        const forceFetch = parsedUrl.searchParams.get('refresh') === '1';
+        const info = await listGitBranches(repoDir, forceFetch);
+        return sendJson(res, 200, { ok: true, repoId, ...info });
+      }
+
+      if (subAction === 'branch-diff' && method === 'GET') {
+        const repos = readRepos();
+        const repo = repos.find((r) => r.id === repoId);
+        if (!repo) return sendJson(res, 404, { error: 'Không tìm thấy repository.' });
+        const repoDir = resolveRepoDir(repo);
+        if (!fs.existsSync(path.join(repoDir, '.git'))) {
+          return sendJson(res, 400, { error: 'Dự án này không phải kho Git.' });
+        }
+
+        const base = (parsedUrl.searchParams.get('base') || '').trim();
+        const compare = (parsedUrl.searchParams.get('compare') || '').trim();
+        if (!isValidBranchName(base) || !isValidBranchName(compare)) {
+          return sendJson(res, 400, { error: 'Tên branch so sánh không hợp lệ.' });
+        }
+
+        const baseRef = await resolveGitBranchRef(repoDir, base);
+        const compareRef = await resolveGitBranchRef(repoDir, compare);
+        if (!baseRef || !compareRef) {
+          return sendJson(res, 404, { error: 'Không tìm thấy một trong hai branch để so sánh.' });
+        }
+
+        const [statusRes, numstatRes] = await Promise.all([
+          runGit(['diff', '--name-status', baseRef, compareRef], repoDir),
+          runGit(['diff', '--numstat', baseRef, compareRef], repoDir)
+        ]);
+
+        if (!statusRes.ok) {
+          return sendJson(res, 500, { error: statusRes.stderr || 'Không thể so sánh 2 branch.' });
+        }
+
+        const numMap = new Map();
+        if (numstatRes.ok && numstatRes.stdout) {
+          for (const line of numstatRes.stdout.split('\n')) {
+            if (!line.trim()) continue;
+            const parts = line.split('\t');
+            if (parts.length >= 3) {
+              const ins = parts[0] === '-' ? null : parseInt(parts[0], 10) || 0;
+              const del = parts[1] === '-' ? null : parseInt(parts[1], 10) || 0;
+              const filePath = parts.slice(2).join('\t');
+              numMap.set(filePath, { insertions: ins, deletions: del });
+            }
+          }
+        }
+
+        const summary = { total: 0, added: 0, modified: 0, deleted: 0, renamed: 0, insertions: 0, deletions: 0 };
+        const files = [];
+        for (const line of (statusRes.stdout || '').split('\n')) {
+          if (!line.trim()) continue;
+          const parts = line.split('\t');
+          const rawStatus = (parts[0] || '').trim();
+          const code = rawStatus.charAt(0).toUpperCase();
+          const filePath = code === 'R' && parts.length >= 3 ? `${parts[1]} → ${parts[2]}` : (parts[1] || '').trim();
+          const lookupKey = code === 'R' && parts.length >= 3 ? parts[2] : filePath;
+          const stats = numMap.get(lookupKey) || { insertions: 0, deletions: 0 };
+
+          summary.total++;
+          if (code === 'A') summary.added++;
+          else if (code === 'D') summary.deleted++;
+          else if (code === 'R') summary.renamed++;
+          else summary.modified++;
+
+          if (typeof stats.insertions === 'number') summary.insertions += stats.insertions;
+          if (typeof stats.deletions === 'number') summary.deletions += stats.deletions;
+
+          files.push({
+            status: code,
+            path: filePath,
+            insertions: stats.insertions,
+            deletions: stats.deletions
+          });
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          base,
+          compare,
+          summary,
+          files
+        });
+      }
+
+      if (subAction === 'checkout-branch' && method === 'POST') {
+        const repos = readRepos();
+        const idx = repos.findIndex((r) => r.id === repoId);
+        if (idx === -1) return sendJson(res, 404, { error: 'Không tìm thấy repository.' });
+
+        const repo = repos[idx];
+        const repoDir = resolveRepoDir(repo);
+        if (!fs.existsSync(path.join(repoDir, '.git'))) {
+          return sendJson(res, 400, { error: 'Dự án này không phải kho Git.' });
+        }
+
+        const body = await readRequestBody(req);
+        const branch = String(body.branch || '').trim();
+        if (!isValidBranchName(branch)) {
+          return sendJson(res, 400, { error: 'Tên branch không hợp lệ.' });
+        }
+
+        let targetRef = await resolveGitBranchRef(repoDir, branch);
+        if (!targetRef) {
+          await runGit(['fetch', '--depth', '1', 'origin', `${branch}:refs/remotes/origin/${branch}`], repoDir);
+          targetRef = await resolveGitBranchRef(repoDir, branch);
+        }
+        if (!targetRef) {
+          return sendJson(res, 404, { error: `Không tìm thấy branch "${branch}".` });
+        }
+
+        const checkoutArgs = targetRef.startsWith('origin/')
+          ? ['checkout', '-B', branch, targetRef]
+          : ['checkout', branch];
+        const checkoutRes = await runGit(checkoutArgs, repoDir);
+        if (!checkoutRes.ok) {
+          return sendJson(res, 500, { error: checkoutRes.stderr || checkoutRes.error || 'Không thể chuyển branch.' });
+        }
+        await runGit(['reset', '--hard'], repoDir);
+
+        const commitRes = await runGit(['log', '-1', '--pretty=format:%h|%s|%ci'], repoDir);
+        let lastCommit = repo.lastCommit || null;
+        if (commitRes.ok && commitRes.stdout) {
+          const [hash, message, date] = commitRes.stdout.split('|');
+          lastCommit = { hash, message, date };
+        }
+
+        repos[idx] = {
+          ...repo,
+          branch,
+          lastCommit
+        };
+        writeRepos(repos);
+
+        return sendJson(res, 200, {
+          ok: true,
+          branch,
+          repo: enrichRepo(repos[idx])
+        });
+      }
+
+      if (subAction === 'auth-hints' && method === 'GET') {
+        const repos = readRepos();
+        const repo = repos.find((r) => r.id === repoId);
+        if (!repo) return sendJson(res, 404, { error: 'Không tìm thấy repository.' });
+        const hints = scanProjectAuthHints(resolveRepoDir(repo));
+        return sendJson(res, 200, { ok: true, repoId, ...hints });
+      }
+
+      if (subAction === 'ack-update' && method === 'POST') {
+        const repos = readRepos();
+        const idx = repos.findIndex((r) => r.id === repoId);
+        if (idx === -1) return sendJson(res, 404, { error: 'Không tìm thấy repository.' });
+        repos[idx] = { ...repos[idx], hasUnreadUpdate: false };
+        writeRepos(repos);
+        return sendJson(res, 200, { ok: true, repo: enrichRepo(repos[idx]) });
       }
 
       if (subAction === 'resources' && method === 'GET') {
@@ -1207,7 +1770,7 @@ const server = http.createServer(async (req, res) => {
           });
         }
 
-        const content = fs.readFileSync(fullPath, 'utf8');
+        const content = readTextFileSmart(fullPath);
         return sendJson(res, 200, {
           path: relPath,
           ext,
@@ -1226,6 +1789,7 @@ const server = http.createServer(async (req, res) => {
 
         const existing = repos[idx];
         let nextUrl = existing.url || '';
+        let extractedBranchFromUrl = '';
         if (body.url !== undefined && body.url.trim() !== existing.url) {
           if (body.url.trim() === '' && existing.sourceType === 'local') {
             nextUrl = '';
@@ -1235,6 +1799,7 @@ const server = http.createServer(async (req, res) => {
               return sendJson(res, 400, { error: 'Đường link Git không hợp lệ.' });
             }
             nextUrl = urlInfo.normalizedUrl;
+            extractedBranchFromUrl = urlInfo.extractedBranch || '';
           }
         }
 
@@ -1291,7 +1856,10 @@ const server = http.createServer(async (req, res) => {
           author: body.author !== undefined ? String(body.author).trim() : existing.author,
           category: body.category !== undefined ? String(body.category).trim() || 'Chung' : existing.category,
           description: body.description !== undefined ? String(body.description).trim() : existing.description,
-          branch: body.branch !== undefined ? String(body.branch).trim() : existing.branch,
+          branch:
+            body.branch !== undefined
+              ? String(body.branch).trim() || extractedBranchFromUrl
+              : existing.branch || extractedBranchFromUrl,
           url: nextUrl,
           localPath: nextLocalPath,
           canvaUrl: nextCanvaUrl,

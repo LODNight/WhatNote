@@ -18,7 +18,46 @@ export type InteractiveLessonKind =
   | 'be-oauth'
   | 'be-sync'
   | 'sec-core'
-  | 'sec-test-deploy';
+  | 'sec-test-deploy'
+  | 'lab-threejs';
+
+export interface StudyDeepDiveConcept {
+  term: string;
+  meaning: string;
+  codeHint?: string;
+}
+
+export interface StudyDeepDiveStage {
+  level: 'basic' | 'intermediate' | 'advanced';
+  label: string;
+  badge: string;
+  analogy: string;
+  summary: string;
+  concepts: StudyDeepDiveConcept[];
+}
+
+export interface StudyProjectApplication {
+  file: string;
+  area: string;
+  howUsed: string;
+}
+
+export interface StudyCommunityReview {
+  pros: string[];
+  cons: string[];
+  whenToUse: string;
+  whenToAvoid: string;
+  verdict: string;
+}
+
+export interface StudyDeepDive {
+  notebookLmUrl?: string;
+  notebookLmNote: string;
+  roadmapPreview: string[];
+  stages: StudyDeepDiveStage[];
+  projectApplications: StudyProjectApplication[];
+  review: StudyCommunityReview;
+}
 
 export interface StudyLesson {
   id: string;
@@ -33,6 +72,7 @@ export interface StudyLesson {
   illustration?: string;
   keyTakeaways: string[];
   quiz: StudyQuizItem;
+  deepDive?: StudyDeepDive;
 }
 
 export interface StudyTrack {
@@ -569,6 +609,181 @@ export const STUDY_TRACKS: StudyTrack[] = [
           ],
           correctIndex: 1,
           explanation: 'UAT đảm bảo phần mềm không chỉ chạy không lỗi kỹ thuật mà còn giải quyết đúng bài toán người dùng.'
+        }
+      }
+    ]
+  },
+  {
+    id: 'track-7-graphics',
+    index: 7,
+    title: 'Chặng 7: Đồ họa 3D Web & Mô phỏng',
+    subtitle: 'Three.js (Mẫu), R3F, WebGL, GLSL, WebGPU, Procedural & Physics',
+    color: '#0D9488',
+    hex: 0x0d9488,
+    side: 'right',
+    lessons: [
+      {
+        id: '7-1-threejs',
+        trackId: 'track-7-graphics',
+        code: '7.1',
+        title: 'Three.js — Làm chủ Không gian 3D trên Trình duyệt',
+        shortDesc: 'Hiểu bản chất Scene, Camera, Mesh, ánh sáng PBR, đổ bóng và tối ưu GPU bằng InstancedMesh — từ người mới biết sơ về Web tới triển khai thực tế.',
+        baView: 'Đánh giá được khi nào 3D giúp người dùng hiểu sản phẩm/kiến trúc nhanh hơn (như cây kỹ năng, giải phẫu trang web) và khi nào 3D chỉ làm chậm máy.',
+        devView: 'Tổ chức cảnh Three.js tách khỏi reactive state (`$state`), luôn gọi `.dispose()` dọn VRAM, kẹp `devicePixelRatio <= 2` và gom vật thể lặp bằng `InstancedMesh`.',
+        whatnoteExample: 'WhatNote dùng trực tiếp Three.js trong `SkillTree3D.svelte` (rễ cây 3D + Raycaster + chiếu nhãn 2D) và `WebAnatomy3D.svelte` (tách lớp Z-index 3D).',
+        interactiveKind: 'lab-threejs',
+        keyTakeaways: [
+          'Mọi cảnh Three.js chỉ gồm 4 trụ cột: `Scene` (sân khấu), `Camera` (mắt nhìn), `Mesh = Geometry + Material` (đạo cụ) và `Renderer` (máy vẽ lên `<canvas>`).',
+          'Muốn có ánh sáng & bóng đổ thật phải dùng `MeshStandardMaterial` (PBR), bật `shadowMap` và đặt đèn `DirectionalLight` — `MeshBasicMaterial` bỏ qua đèn hoàn toàn.',
+          'Trên thực tế, kẻ thù số 1 của FPS là quá nhiều Draw Call và quên `dispose()` tài nguyên GPU khi rời trang.'
+        ],
+        quiz: {
+          id: 'q-7-1',
+          question: 'Khi muốn hiển thị 300 tờ giấy note 3D cùng hình dáng mà vẫn giữ FPS mượt trên điện thoại, kỹ thuật Three.js nào hiệu quả nhất?',
+          options: [
+            'Tạo 300 `new THREE.Mesh()` riêng lẻ và tăng `devicePixelRatio` lên 4',
+            'Dùng `THREE.InstancedMesh` để gom tất cả vào 1 Draw Call duy nhất',
+            'Đổi tất cả sang thẻ `<div>` có `box-shadow`',
+            'Tắt `requestAnimationFrame` và dùng `setInterval` 1ms'
+          ],
+          correctIndex: 1,
+          explanation: '`InstancedMesh` giúp CPU gửi toàn bộ 300 ma trận vị trí trong 1 lần vẽ (Draw Call) thay vì 300 lần, giảm nghẽn CPU→GPU rõ rệt.'
+        },
+        deepDive: {
+          notebookLmUrl: 'https://notebook.google.com/notebook/f3b6c3d8-17b1-4abe-9d32-1f436a6a3be1',
+          notebookLmNote: 'Đã liên kết NotebookLM (`WhatNote Study — 3D Web & Graphics Lab`) với 6 nguồn chuẩn (`threejs.org/manual`, `R3F`, `MDN WebGL`, `The Book of Shaders`, `MDN WebGPU`, `Rapier`) và tổng hợp bản mẫu tại `docs/study-3d/research-7-topics.md`.',
+          roadmapPreview: [
+            '7.1 Three.js (Mẫu hoàn chỉnh)',
+            '7.2 React Three Fiber',
+            '7.3 WebGL',
+            '7.4 GLSL Shaders',
+            '7.5 WebGPU',
+            '7.6 Procedural Generation',
+            '7.7 Physics Simulation'
+          ],
+          stages: [
+            {
+              level: 'basic',
+              label: '1. Cơ bản',
+              badge: 'Cho người mới biết sơ về Web',
+              analogy: 'Hãy tưởng tượng bạn đang quay phim trên điện thoại: `Scene` là phim trường, `Camera` là ống kính máy quay, `Mesh` là đạo cụ gồm khung xương (`Geometry`) + lớp vỏ (`Material`), còn `Renderer` là thợ chụp hình vẽ thành ảnh vào thẻ `<canvas>` 60 lần mỗi giây.',
+              summary: 'Bạn không cần giỏi toán 3D cao cấp mới bắt đầu được. Chỉ cần nắm đúng 4 khối lắp ghép của Three.js là đã hiểu cách bất kỳ website 3D nào hoạt động.',
+              concepts: [
+                {
+                  term: 'Scene & Scenegraph',
+                  meaning: 'Sân khấu 3D gốc chứa mọi vật thể, đèn và camera. Các vật thể có thể lồng vào nhau theo cây cha–con (`Group`), xoay cha thì con xoay theo.',
+                  codeHint: 'new THREE.Scene()'
+                },
+                {
+                  term: 'PerspectiveCamera (FOV)',
+                  meaning: 'Camera phối cảnh giống mắt người: vật ở xa trông nhỏ hơn vật ở gần. Thông số `FOV` quyết định góc ống kính rộng (75°+) hay hẹp tele (30°).',
+                  codeHint: 'PerspectiveCamera(fov, aspect, near, far)'
+                },
+                {
+                  term: 'Geometry + Material = Mesh',
+                  meaning: '`Geometry` là hình dáng làm từ các tam giác (`BoxGeometry`, `SphereGeometry`); `Material` là chất liệu bề mặt. Ghép cả hai tạo thành vật thể `Mesh`.',
+                  codeHint: 'new THREE.Mesh(geo, mat)'
+                },
+                {
+                  term: 'Render Loop (60 FPS)',
+                  meaning: 'Trình duyệt gọi `requestAnimationFrame` ~60 lần/giây để xoay nhẹ vật thể rồi bảo `renderer.render(scene, camera)` vẽ khung hình mới.',
+                  codeHint: 'requestAnimationFrame(animate)'
+                }
+              ]
+            },
+            {
+              level: 'intermediate',
+              label: '2. Trung cấp',
+              badge: 'Ánh sáng PBR, Đổ bóng & Tương tác',
+              analogy: 'Cùng một tờ giấy note và một chiếc thìa inox: đặt dưới cùng một ngọn đèn, tờ giấy tán xạ ánh sáng dịu (độ nhám cao), còn chiếc thìa phản chiếu sắc nét (kim loại cao). Đó chính là vật liệu vật lý PBR.',
+              summary: 'Bước từ khối 3D "phẳng như hoạt hình" sang hình khối có chiều sâu, bóng đổ và tương tác chuột tự nhiên.',
+              concepts: [
+                {
+                  term: 'MeshBasic vs MeshStandard (PBR)',
+                  meaning: '`MeshBasicMaterial` luôn sáng đều 100% và bỏ qua mọi nguồn đèn. `MeshStandardMaterial` tính ánh sáng thật dựa trên `roughness` (nhám) và `metalness` (kim loại).',
+                  codeHint: 'roughness: 0.45, metalness: 0.15'
+                },
+                {
+                  term: 'AmbientLight & DirectionalLight',
+                  meaning: '`AmbientLight` là ánh sáng nền nhẹ tránh vùng tối bị đen kịt; `DirectionalLight` giống ánh nắng mặt trời chiếu theo hướng và tạo bóng đổ.',
+                  codeHint: 'dirLight.castShadow = true'
+                },
+                {
+                  term: 'ShadowMap (3 bước bật bóng)',
+                  meaning: 'Để thấy bóng đổ, phải bật đủ 3 nơi: `renderer.shadowMap.enabled = true`, đèn `castShadow = true`, vật `castShadow = true` và sàn `receiveShadow = true`.',
+                  codeHint: 'PCFSoftShadowMap'
+                },
+                {
+                  term: 'CanvasTexture & HTML Projection',
+                  meaning: 'Có thể vẽ chữ/UI lên `<canvas>` 2D rồi dán thành chất liệu 3D (như `WebAnatomy3D`), hoặc chiếu tọa độ 3D ra X/Y màn hình để gắn thẻ note HTML.',
+                  codeHint: 'vec.project(camera)'
+                }
+              ]
+            },
+            {
+              level: 'advanced',
+              label: '3. Nâng cao',
+              badge: 'Tối ưu GPU, Raycaster & WebGPU/TSL',
+              analogy: 'Giả sử bạn cần giao 200 lá thư tới cùng một tòa nhà: gửi 200 chuyến xe riêng (200 Draw Call) sẽ kẹt xe ngay ở cổng; gom tất cả vào 1 xe tải (`InstancedMesh`) thì chỉ mất 1 chuyến.',
+              summary: 'Khi đưa 3D lên web thật (đặc biệt trên điện thoại), thành bại nằm ở số lượng Draw Call, mật độ pixel (DPR) và dọn bộ nhớ GPU.',
+              concepts: [
+                {
+                  term: 'InstancedMesh (Giảm Draw Call)',
+                  meaning: 'Vẽ hàng trăm/hàng nghìn vật thể cùng Geometry bằng 1 lệnh GPU duy nhất, mỗi bản sao có vị trí, góc xoay và màu sắc riêng.',
+                  codeHint: 'new THREE.InstancedMesh(geo, mat, count)'
+                },
+                {
+                  term: 'Raycaster (Bấm chọn 3D)',
+                  meaning: 'Bắn một tia vô hình từ tọa độ con trỏ chuột qua ống kính camera vào không gian 3D để tìm chính xác khối đang bị chạm.',
+                  codeHint: 'raycaster.intersectObject(mesh)'
+                },
+                {
+                  term: 'Quản lý DPR & Render On Demand',
+                  meaning: 'Luôn kẹp `Math.min(devicePixelRatio, 2)` để không bắt GPU tính quá tải trên màn hình Retina, và chỉ render khi có chuyển động để tiết kiệm pin.',
+                  codeHint: 'renderer.setPixelRatio(Math.min(dpr, 2))'
+                },
+                {
+                  term: 'Dọn rác GPU (.dispose) & WebGPU/TSL',
+                  meaning: 'WebGL không tự giải phóng VRAM như JS dọn RAM — phải gọi `.dispose()` khi hủy scene. Thế hệ mới của Three.js đang bổ sung `WebGPURenderer` & `TSL` + `OffscreenCanvas` (Worker).',
+                  codeHint: 'geo.dispose(); mat.dispose();'
+                }
+              ]
+            }
+          ],
+          projectApplications: [
+            {
+              file: 'SkillTree3D.svelte',
+              area: 'Cây Kỹ Năng 6–7 Chặng (Study)',
+              howUsed: 'Tạo thân và nhánh cây hữu cơ bằng `CatmullRomCurve3` + `TubeGeometry`, bắt click bằng `Raycaster`, và chiếu tọa độ 3D ra 2D để ghim thẻ sticky note HTML.'
+            },
+            {
+              file: 'WebAnatomy3D.svelte',
+              area: 'Giải phẫu trang Web 3D (Bài 2.1)',
+              howUsed: 'Dùng `CanvasTexture` vẽ nhãn HTML5 lên 6 tấm `BoxGeometry`, kết hợp GSAP tách lớp theo chiều sâu `z-index` khi người dùng kéo thanh trượt.'
+            },
+            {
+              file: 'ThreeJsPlaygroundLab.svelte',
+              area: 'Phòng Lab tương tác Bài 7.1',
+              howUsed: 'Chạy 3 cấp độ Cơ bản → Trung cấp → Nâng cao trực tiếp với đồng hồ đo `Triangles`, `Draw Calls`, `FPS` thật từ `renderer.info.render`.'
+            }
+          ],
+          review: {
+            pros: [
+              'Che giấu sự phức tạp dài dòng của WebGL/GLSL thuần, giúp dựng cảnh 3D hoàn chỉnh chỉ trong vài chục dòng code.',
+              'Độc lập framework: nhúng trực tiếp rất mượt vào Svelte 5 (như WhatNote), Vue hoặc JavaScript thuần mà không phụ thuộc React.',
+              'Hệ sinh thái tài liệu, loader (`.GLTF`), hậu kỳ và ví dụ cộng đồng lớn nhất trên web; có lộ trình tiến lên `WebGPURenderer` & `TSL` + `OffscreenCanvas`.',
+              'Dễ ghép nối với thư viện animation (`GSAP`) hoặc engine vật lý WASM (`Rapier`).'
+            ],
+            cons: [
+              'Quản lý vòng đời bộ nhớ GPU thủ công: quên gọi `.dispose()` cho geometry/material/renderer khi chuyển màn hình sẽ gây rò rỉ VRAM.',
+              'Kích thước gói thư viện khá nặng (~600KB+ trước nén) nếu không tách chunk lazy-load qua dynamic `import()`.',
+              'Khi chạy trên backend WebGL mặc định, cảnh có quá nhiều mesh riêng lẻ vẫn bị nghẽn CPU Draw Call và thiếu Compute Shader gốc (cho đến khi WebGPU phủ sóng đồng bộ hơn).',
+              'Lập trình kiểu mệnh lệnh (imperative) dễ rối nếu nhồi toàn bộ logic scene vào một file UI lớn.'
+            ],
+            whenToUse: 'Dùng khi cần sơ đồ 3D tương tác, trực quan hóa kiến thức/sản phẩm, game nhẹ hoặc chạy trong app Svelte/Vue/Vanilla JS.',
+            whenToAvoid: 'Tránh dùng cho form/bảng biểu thông thường (dùng HTML/CSS nhanh, nhẹ và chuẩn accessibility hơn), hoặc khi nhóm đã dùng React 100% và muốn viết scene theo JSX (khi đó cân nhắc React Three Fiber).',
+            verdict: 'Kết luận: Three.js là "cánh cửa chuẩn mực nhất" để bước vào đồ họa 3D Web — đủ dễ để người mới hiểu ngay sau 1 buổi, và đủ sâu để đi tiếp tới Shader, WebGPU và Physics.'
+          }
         }
       }
     ]

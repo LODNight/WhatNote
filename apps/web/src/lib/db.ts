@@ -127,21 +127,35 @@ export async function listActiveTasks(): Promise<Task[]> {
 export interface TaskInput {
   title: string;
   date: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  gcalEventId?: string | null;
+  gcalCalendarId?: string | null;
   recurrence?: Recurrence;
   priority?: TaskPriority;
+  color?: StickyColor | null;
   note?: string;
 }
 
 export async function createTask(input: TaskInput): Promise<Task> {
   const ts = nowIso();
+  const startTime = input.startTime?.trim() || null;
+  const endTime = input.endTime?.trim() || null;
+  const gcalEventId = input.gcalEventId?.trim() || null;
+  const gcalCalendarId = input.gcalCalendarId?.trim() || null;
   const parsed = TaskSchema.parse({
     id: makeUuid(),
     title: input.title.trim(),
     date: input.date,
+    startTime,
+    endTime,
+    gcalEventId,
+    gcalCalendarId,
     completed: false,
     completedAt: null,
     recurrence: input.recurrence ?? 'none',
     priority: input.priority ?? 'normal',
+    color: input.color ?? null,
     note: (input.note ?? '').trim(),
     createdAt: ts,
     updatedAt: ts,
@@ -165,6 +179,15 @@ export async function updateTask(
     ...existing,
     ...patch,
     title: patch.title !== undefined ? patch.title.trim() : existing.title,
+    startTime: patch.startTime !== undefined ? patch.startTime?.trim() || null : (existing.startTime ?? null),
+    endTime: patch.endTime !== undefined ? patch.endTime?.trim() || null : (existing.endTime ?? null),
+    gcalEventId:
+      patch.gcalEventId !== undefined ? patch.gcalEventId?.trim() || null : (existing.gcalEventId ?? null),
+    gcalCalendarId:
+      patch.gcalCalendarId !== undefined
+        ? patch.gcalCalendarId?.trim() || null
+        : (existing.gcalCalendarId ?? null),
+    color: patch.color !== undefined ? (patch.color ?? null) : (existing.color ?? null),
     note: patch.note !== undefined ? patch.note.trim() : existing.note,
     completed: nextCompleted,
     completedAt: nextCompleted ? existing.completedAt ?? ts : null,
@@ -198,8 +221,13 @@ export async function toggleTaskCompleted(id: string): Promise<{ task: Task; spa
         spawnedNext = await createTask({
           title: existing.title,
           date: nextDate,
+          startTime: existing.startTime ?? null,
+          endTime: existing.endTime ?? null,
+          gcalEventId: null,
+          gcalCalendarId: null,
           recurrence: existing.recurrence,
           priority: existing.priority,
+          color: existing.color ?? null,
           note: existing.note
         });
       }

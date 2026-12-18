@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     calcGoalProgress,
+    formatTaskTimeRange,
     formatVnd,
     getMonthKey,
     getTodayIso,
@@ -86,6 +87,12 @@
   const todayTasks = $derived(
     tasks.filter((t) => t.date === today || (!t.completed && t.date < today))
   );
+  const linkedGcalEventIds = $derived(
+    new Set(tasks.map((t) => t.gcalEventId).filter((id): id is string => Boolean(id)))
+  );
+  const visibleGcalTodayEvents = $derived(
+    gcalTodayEvents.filter((ev) => !linkedGcalEventIds.has(ev.id))
+  );
   const doneTodayCount = $derived(todayTasks.filter((t) => t.completed).length);
   const monthSummary = $derived(summarizeMonthTransactions(transactions, currentMonth));
   const todayExpense = $derived(
@@ -167,12 +174,16 @@
       {:else}
         <div class="mini-list">
           {#each todayTasks as task (task.id)}
+            {@const taskTimeRange = formatTaskTimeRange(task)}
             <label class="mini-task" class:done={task.completed}>
               <input
                 type="checkbox"
                 checked={task.completed}
                 onchange={() => handleToggle(task)}
               />
+              {#if taskTimeRange}
+                <span class="wn-badge note-yellow font-mono">{taskTimeRange}</span>
+              {/if}
               <span class="mini-task-title">{task.title}</span>
               {#if task.date < today && !task.completed}
                 <span class="wn-badge note-rose">Quá hạn {task.date}</span>
@@ -193,15 +204,15 @@
           </button>
         </div>
 
-        {#if !gcalConnected && gcalTodayEvents.length === 0}
+        {#if !gcalConnected && visibleGcalTodayEvents.length === 0}
           <div class="empty-box">
             Chưa kết nối Google Calendar. Vào <strong>Lịch &amp; Việc</strong> và bấm <strong>Kết nối Google Calendar</strong> để đồng bộ 2 chiều.
           </div>
-        {:else if gcalTodayEvents.length === 0}
-          <div class="empty-box">Hôm nay chưa có sự kiện nào trên Google Calendar.</div>
+        {:else if visibleGcalTodayEvents.length === 0}
+          <div class="empty-box">Hôm nay chưa có sự kiện nào khác trên Google Calendar.</div>
         {:else}
           <div class="mini-list">
-            {#each gcalTodayEvents as ev (ev.id)}
+            {#each visibleGcalTodayEvents as ev (ev.id)}
               <div class="mini-task">
                 <span class="wn-badge note-sky font-mono">{formatEventTimeRange(ev)}</span>
                 <span class="mini-task-title">{ev.summary || '(Không tiêu đề)'}</span>
