@@ -158,11 +158,41 @@
   ];
 
   const OAUTH_STEPS = [
-    { step: 1, from: 'Người dùng', to: 'WhatNote Web', text: 'Bấm "Kết nối Google Calendar"' },
-    { step: 2, from: 'WhatNote Web', to: 'Google Auth', text: 'Gửi Client ID + scope .../auth/calendar' },
-    { step: 3, from: 'Google Auth', to: 'Người dùng', text: 'Hiện màn hình xác nhận tài khoản Test User' },
-    { step: 4, from: 'Google Auth', to: 'WhatNote Web', text: 'Trả Access Token (lưu localStorage 1 giờ)' },
-    { step: 5, from: 'WhatNote Web', to: 'Calendar API v3', text: 'Gửi Bearer Token → Lấy toàn bộ lịch & lưu Cache' }
+    {
+      step: 1,
+      from: 'Người dùng',
+      to: 'WhatNote Web',
+      text: 'Bấm "Kết nối Google Calendar" để khởi tạo luồng xin quyền.',
+      devHint: 'Gọi requestGoogleCalendarAccess(clientId) trong gcal-api.ts.'
+    },
+    {
+      step: 2,
+      from: 'WhatNote Web',
+      to: 'Google Auth',
+      text: 'Gửi OAuth Client ID và phạm vi quyền (scope .../auth/calendar).',
+      devHint: 'Dùng Google Identity Services (initTokenClient) — không cần Client Secret trên trình duyệt.'
+    },
+    {
+      step: 3,
+      from: 'Google Auth',
+      to: 'Người dùng',
+      text: 'Google hiện cửa sổ chọn tài khoản & kiểm tra email có nằm trong Test Users.',
+      devHint: 'Nếu chưa thêm email vào Audience → Test Users sẽ nhận lỗi 403 access_denied.'
+    },
+    {
+      step: 4,
+      from: 'Google Auth',
+      to: 'WhatNote Web',
+      text: 'Trả về Access Token có hạn dùng 1 giờ và lưu vào localStorage.',
+      devHint: 'Không bao giờ lộ mật khẩu Gmail; người dùng có thể thu hồi token bất cứ lúc nào.'
+    },
+    {
+      step: 5,
+      from: 'WhatNote Web',
+      to: 'Calendar API v3',
+      text: 'Gửi header Authorization: Bearer <token> để lấy toàn bộ lịch & lưu Cache.',
+      devHint: 'Chế độ Cache-First chỉ gọi API 1 lần/tháng, chuyển tháng/reload đọc từ localStorage (0ms).'
+    }
   ];
 
   let selectedNodeId = $state<string>('launcher');
@@ -205,8 +235,8 @@
         type="button"
         role="tab"
         aria-selected={mode === 'userflow'}
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={mode === 'userflow'}
+        class="studio-pill"
+        class:active={mode === 'userflow'}
         onclick={() => (mode = 'userflow')}
         data-testid="diag-tab-userflow"
       >
@@ -216,8 +246,8 @@
         type="button"
         role="tab"
         aria-selected={mode === 'erd'}
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={mode === 'erd'}
+        class="studio-pill"
+        class:active={mode === 'erd'}
         onclick={() => (mode = 'erd')}
         data-testid="diag-tab-erd"
       >
@@ -227,8 +257,8 @@
         type="button"
         role="tab"
         aria-selected={mode === 'oauth'}
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={mode === 'oauth'}
+        class="studio-pill"
+        class:active={mode === 'oauth'}
         onclick={() => (mode = 'oauth')}
         data-testid="diag-tab-oauth"
       >
@@ -340,8 +370,8 @@
         {#each OAUTH_STEPS as item}
           <button
             type="button"
-            class="wn-btn wn-btn-sm"
-            class:wn-btn-primary={activeOauthStep === item.step}
+            class="studio-pill"
+            class:active={activeOauthStep === item.step}
             onclick={() => stepOauth(item.step)}
           >
             Bước {item.step}
@@ -350,13 +380,14 @@
       </div>
 
       {#each OAUTH_STEPS.filter((s) => s.step === activeOauthStep) as cur}
-        <div bind:this={packetEl} class="oauth-stage wn-sticky note-sky">
+        <div bind:this={packetEl} class="oauth-stage note-sky">
           <div class="oauth-route font-mono">
             <span class="wn-badge">{cur.from}</span>
             <span>──────▶</span>
             <span class="wn-badge note-yellow">{cur.to}</span>
           </div>
           <p class="oauth-msg"><strong>Bước {cur.step}:</strong> {cur.text}</p>
+          <p class="oauth-dev"><strong>Góc nhìn Dev:</strong> {cur.devHint}</p>
         </div>
       {/each}
     </div>
@@ -367,7 +398,33 @@
   .diagram-studio {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 1.1rem;
+    border: 1.5px solid #D4D4D8;
+    box-shadow: none;
+    padding: 1.4rem 1.55rem;
+  }
+
+  .studio-pill {
+    padding: 0.36rem 0.8rem;
+    border-radius: 99px;
+    border: 1px solid #D4D4D8;
+    background: #FFFFFF;
+    color: var(--ink-secondary);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+  }
+
+  .studio-pill:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+
+  .studio-pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
   }
 
   .studio-head {
@@ -500,9 +557,11 @@
 
   .oauth-stage {
     padding: 1rem 1.2rem;
+    border: 1px solid rgba(24, 24, 27, 0.22);
+    border-radius: var(--radius-sketch-sm);
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: 0.5rem;
   }
 
   .oauth-route {
@@ -516,5 +575,13 @@
   .oauth-msg {
     margin: 0;
     font-size: 0.95rem;
+    line-height: 1.55;
+  }
+
+  .oauth-dev {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--ink-secondary);
+    line-height: 1.5;
   }
 </style>

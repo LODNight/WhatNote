@@ -4,6 +4,7 @@
   import WebAnatomy3D from './WebAnatomy3D.svelte';
   import LayoutPatternsLab from './LayoutPatternsLab.svelte';
   import BaDiagramStudio from './BaDiagramStudio.svelte';
+  import ModalDialog from '../ModalDialog.svelte';
 
   let {
     track,
@@ -29,22 +30,51 @@
     onNextLesson: () => void;
   } = $props();
 
+  type PerspectiveKey = 'ba' | 'dev' | 'example';
+  let activePersp = $state<PerspectiveKey>('ba');
+  let noteDrawerOpen = $state(false);
   let draftNote = $state('');
   let pickedQuiz = $state<number | undefined>(undefined);
 
   $effect(() => {
+    const _id = lesson.id;
     draftNote = noteText;
     pickedQuiz = undefined;
+    activePersp = 'ba';
+  });
+
+  const hasSavedNote = $derived(Boolean(noteText.trim()));
+
+  const perspMeta: Record<
+    PerspectiveKey,
+    { label: string; bgClass: string; content: string }
+  > = $derived({
+    ba: {
+      label: 'Góc nhìn BA',
+      bgClass: 'note-yellow',
+      content: lesson.baView
+    },
+    dev: {
+      label: 'Góc nhìn Dev',
+      bgClass: 'note-sky',
+      content: lesson.devView
+    },
+    example: {
+      label: 'Ví dụ WhatNote',
+      bgClass: 'note-mint',
+      content: lesson.whatnoteExample
+    }
   });
 </script>
 
 <div class="lesson-detail" data-testid="lesson-detail-view">
+  <!-- Clean Top Navigation Bar with 1 Primary CTA -->
   <div class="detail-topbar">
     <div class="nav-left">
-      <button type="button" class="wn-btn wn-btn-sm" onclick={onBackToReel} data-testid="btn-back-to-reel">
+      <button type="button" class="soft-btn" onclick={onBackToReel} data-testid="btn-back-to-reel">
         ← Về cuộn băng
       </button>
-      <button type="button" class="wn-btn wn-btn-sm wn-btn-ghost" onclick={onBackToTree}>
+      <button type="button" class="soft-btn" onclick={onBackToTree}>
         Cây Kỹ Năng
       </button>
     </div>
@@ -52,13 +82,26 @@
     <div class="nav-right">
       <button
         type="button"
-        class="wn-btn wn-btn-sm"
-        class:wn-btn-primary={isCompleted}
+        class="soft-btn"
+        onclick={() => (noteDrawerOpen = true)}
+        data-testid="btn-open-note-drawer"
+      >
+        ✎ Ghi chú
+        {#if hasSavedNote}
+          <span class="note-dot" aria-label="Đã có ghi chú"></span>
+        {/if}
+      </button>
+
+      <button
+        type="button"
+        class="soft-btn"
+        class:done-btn={isCompleted}
         onclick={onToggleComplete}
         data-testid="btn-toggle-lesson-done"
       >
-        {isCompleted ? '✓ Đã hiểu bài này' : 'Đánh dấu đã hiểu'}
+        {isCompleted ? '✓ Đã hiểu' : 'Đánh dấu đã hiểu'}
       </button>
+
       {#if hasNext}
         <button type="button" class="wn-btn wn-btn-sm wn-btn-primary" onclick={onNextLesson}>
           Bài tiếp theo →
@@ -67,30 +110,62 @@
     </div>
   </div>
 
-  <!-- Lesson Header Card -->
-  <section class="wn-card hero-card">
+  <!-- Hero Section: Clean Header + Tabbed Single Perspective (Zero clutter) -->
+  <section class="calm-card hero-card">
     <div class="hero-content">
       <div class="badges-row">
-        <span class="wn-badge font-mono" style="background: {track.color}; color: #fff;">
+        <span class="lesson-code-pill font-mono" style="background: {track.color};">
           Bài {lesson.code}
         </span>
-        <span class="wn-badge">{track.title}</span>
+        <span class="track-label">{track.title}</span>
       </div>
+
       <h1>{lesson.title}</h1>
       <p class="hero-sub">{@html renderInlineCode(lesson.shortDesc)}</p>
 
-      <div class="persp-grid">
-        <div class="persp-box note-yellow">
-          <strong>Góc nhìn BA (Nghiệp vụ & Thiết kế)</strong>
-          <p>{@html renderInlineCode(lesson.baView)}</p>
+      <!-- Tabbed Perspectives: only 1 colored note open at a time -->
+      <div class="persp-widget">
+        <div class="persp-tabs" role="tablist" aria-label="Góc nhìn bài học">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activePersp === 'ba'}
+            class="persp-tab"
+            class:active={activePersp === 'ba'}
+            onclick={() => (activePersp = 'ba')}
+            data-testid="persp-tab-ba"
+          >
+            <span class="tab-dot dot-ba"></span>
+            Góc nhìn BA
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activePersp === 'dev'}
+            class="persp-tab"
+            class:active={activePersp === 'dev'}
+            onclick={() => (activePersp = 'dev')}
+            data-testid="persp-tab-dev"
+          >
+            <span class="tab-dot dot-dev"></span>
+            Góc nhìn Dev
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activePersp === 'example'}
+            class="persp-tab"
+            class:active={activePersp === 'example'}
+            onclick={() => (activePersp = 'example')}
+            data-testid="persp-tab-example"
+          >
+            <span class="tab-dot dot-ex"></span>
+            Ví dụ WhatNote
+          </button>
         </div>
-        <div class="persp-box note-sky">
-          <strong>Góc nhìn Dev (Kỹ thuật & Code)</strong>
-          <p>{@html renderInlineCode(lesson.devView)}</p>
-        </div>
-        <div class="persp-box note-mint">
-          <strong>Ví dụ thật ngay trong WhatNote</strong>
-          <p>{@html renderInlineCode(lesson.whatnoteExample)}</p>
+
+        <div class="persp-panel {perspMeta[activePersp].bgClass}" data-testid="persp-active-panel">
+          <p>{@html renderInlineCode(perspMeta[activePersp].content)}</p>
         </div>
       </div>
     </div>
@@ -123,89 +198,143 @@
     <BaDiagramStudio initialMode="oauth" />
   {/if}
 
-  <!-- Bottom Grid: Key Takeaways + Mini Quiz + Personal Feynman Note -->
-  <div class="bottom-grid">
-    <div class="left-stack">
-      <section class="wn-card">
-        <h2>Điểm cốt lõi cần nhớ</h2>
-        <ul class="takeaway-list">
-          {#each lesson.keyTakeaways as pt}
-            <li>{@html renderInlineCode(pt)}</li>
-          {/each}
-        </ul>
-      </section>
+  <!-- Clean Full-Width Reading Stack (Key Takeaways + Quick Quiz) -->
+  <div class="reading-stack">
+    <section class="calm-card">
+      <h2>Điểm cốt lõi cần nhớ</h2>
+      <ul class="takeaway-list">
+        {#each lesson.keyTakeaways as pt}
+          <li>{@html renderInlineCode(pt)}</li>
+        {/each}
+      </ul>
+    </section>
 
-      <section class="wn-card">
-        <h2>Kiểm tra nhanh (1 câu chốt kiến thức)</h2>
-        <p class="q-text"><strong>{@html renderInlineCode(lesson.quiz.question)}</strong></p>
-        <div class="q-opts">
-          {#each lesson.quiz.options as opt, idx}
-            <button
-              type="button"
-              class="opt-btn"
-              class:correct={pickedQuiz !== undefined && idx === lesson.quiz.correctIndex}
-              class:wrong={pickedQuiz === idx && idx !== lesson.quiz.correctIndex}
-              onclick={() => (pickedQuiz = idx)}
-            >
-              {@html renderInlineCode(opt)}
-            </button>
-          {/each}
+    <section class="calm-card">
+      <h2>Kiểm tra nhanh (1 câu chốt kiến thức)</h2>
+      <p class="q-text"><strong>{@html renderInlineCode(lesson.quiz.question)}</strong></p>
+      <div class="q-opts">
+        {#each lesson.quiz.options as opt, idx}
+          <button
+            type="button"
+            class="opt-btn"
+            class:correct={pickedQuiz !== undefined && idx === lesson.quiz.correctIndex}
+            class:wrong={pickedQuiz === idx && idx !== lesson.quiz.correctIndex}
+            onclick={() => (pickedQuiz = idx)}
+          >
+            {@html renderInlineCode(opt)}
+          </button>
+        {/each}
+      </div>
+      {#if pickedQuiz !== undefined}
+        <div class="q-explain" class:is-ok={pickedQuiz === lesson.quiz.correctIndex}>
+          {pickedQuiz === lesson.quiz.correctIndex ? '✓ Chính xác! ' : '✗ Chưa đúng — '}
+          {@html renderInlineCode(lesson.quiz.explanation)}
         </div>
-        {#if pickedQuiz !== undefined}
-          <div class="q-explain" class:is-ok={pickedQuiz === lesson.quiz.correctIndex}>
-            {pickedQuiz === lesson.quiz.correctIndex ? '✓ Chính xác! ' : '✗ Chưa đúng — '}
-            {@html renderInlineCode(lesson.quiz.explanation)}
-          </div>
-        {/if}
-      </section>
-    </div>
-
-    <aside class="wn-card note-panel">
-      <h2>Ghi chú riêng cho Bài {lesson.code}</h2>
-      <p class="hero-sub">Viết lại bằng lời của bạn để ghi nhớ sâu hơn.</p>
-      <textarea
-        rows="8"
-        class="wn-textarea"
-        placeholder="Ghi lại ý bạn tâm đắc hoặc câu hỏi cần tìm hiểu thêm..."
-        bind:value={draftNote}
-      ></textarea>
-      <button
-        type="button"
-        class="wn-btn wn-btn-primary wn-btn-sm"
-        onclick={() => onSaveNote(draftNote)}
-      >
-        Lưu ghi chú bài {lesson.code}
-      </button>
-    </aside>
+      {/if}
+    </section>
   </div>
 </div>
+
+<!-- On-Demand Personal Note Modal/Drawer (keeps main reading screen airy) -->
+<ModalDialog
+  open={noteDrawerOpen}
+  title="Ghi chú riêng cho Bài {lesson.code}"
+  onClose={() => (noteDrawerOpen = false)}
+>
+  <p class="drawer-sub">Viết lại bằng lời của bạn (kỹ thuật Feynman) để nhớ lâu hơn.</p>
+  <textarea
+    rows="8"
+    class="wn-textarea"
+    placeholder="Ghi lại ý bạn tâm đắc hoặc câu hỏi cần tìm hiểu thêm..."
+    bind:value={draftNote}
+  ></textarea>
+  <div class="drawer-actions">
+    <button
+      type="button"
+      class="wn-btn wn-btn-primary wn-btn-sm"
+      onclick={() => {
+        onSaveNote(draftNote);
+        noteDrawerOpen = false;
+      }}
+    >
+      Lưu ghi chú
+    </button>
+    <button type="button" class="soft-btn" onclick={() => (noteDrawerOpen = false)}>
+      Đóng
+    </button>
+  </div>
+</ModalDialog>
 
 <style>
   .lesson-detail {
     display: flex;
     flex-direction: column;
-    gap: 1.15rem;
+    gap: 1.55rem;
   }
 
   .detail-topbar {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.75rem;
     flex-wrap: wrap;
   }
 
   .nav-left, .nav-right, .badges-row {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.5rem;
     flex-wrap: wrap;
   }
 
+  /* Soft secondary buttons: thin border, zero hard shadow so Primary CTA stands out */
+  .soft-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: var(--radius-sketch-sm);
+    border: 1px solid #D4D4D8;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+
+  .soft-btn:hover {
+    border-color: var(--ink);
+    background: var(--paper-subtle);
+  }
+
+  .soft-btn.done-btn {
+    background: var(--success-bg);
+    border-color: var(--success-ink);
+    color: var(--success-ink);
+  }
+
+  .note-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* Calm Cards: clean subtle ink border without noisy heavy shadows everywhere */
+  .calm-card {
+    background: var(--paper-card);
+    border: 1.5px solid #D4D4D8;
+    border-radius: var(--radius-sketch);
+    padding: 1.45rem 1.6rem;
+  }
+
   .hero-card {
+    border-color: var(--ink);
+    box-shadow: var(--shadow-ink);
     display: grid;
     grid-template-columns: 1.45fr minmax(240px, 340px);
-    gap: 1.25rem;
+    gap: 1.5rem;
     align-items: center;
   }
 
@@ -219,49 +348,102 @@
     }
   }
 
+  .lesson-code-pill {
+    color: #FFFFFF;
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 0.16rem 0.6rem;
+    border-radius: 99px;
+  }
+
+  .track-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ink-secondary);
+  }
+
   .hero-content h1 {
-    font-size: clamp(1.75rem, 3vw, 2.3rem);
-    margin: 0.45rem 0 0.35rem;
+    font-size: clamp(1.85rem, 3.2vw, 2.4rem);
+    margin: 0.55rem 0 0.4rem;
     text-wrap: balance;
   }
 
   .hero-sub {
     margin: 0;
     color: var(--ink-secondary);
-    font-size: 0.92rem;
+    font-size: 0.95rem;
+    line-height: 1.65;
   }
 
-  .persp-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 0.65rem;
-    margin-top: 0.9rem;
+  /* Single Tabbed Perspective Widget */
+  .persp-widget {
+    margin-top: 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
   }
 
-  .persp-box {
-    padding: 0.7rem 0.85rem;
-    border: 1.5px solid var(--ink);
-    border-radius: var(--radius-sketch-sm);
-    font-size: 0.84rem;
+  .persp-tabs {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
   }
 
-  .persp-box strong {
-    display: block;
-    margin-bottom: 0.2rem;
-  }
-
-  .persp-box p {
-    margin: 0;
+  .persp-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.36rem 0.8rem;
+    border-radius: 99px;
+    border: 1px solid #D4D4D8;
+    background: #FFFFFF;
     color: var(--ink-secondary);
-    line-height: 1.4;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  }
+
+  .persp-tab:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+
+  .persp-tab.active {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: #FFFFFF;
+  }
+
+  .tab-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(24, 24, 27, 0.35);
+  }
+
+  .dot-ba { background: #FDE047; }
+  .dot-dev { background: #7DD3FC; }
+  .dot-ex { background: #86EFAC; }
+
+  .persp-panel {
+    padding: 1rem 1.2rem;
+    border: 1px solid rgba(24, 24, 27, 0.22);
+    border-radius: var(--radius-sketch-sm);
+  }
+
+  .persp-panel p {
+    margin: 0;
+    font-size: 0.94rem;
+    color: var(--ink);
+    line-height: 1.65;
   }
 
   .hero-figure {
     margin: 0;
-    border: 1.5px solid var(--ink);
+    border: 1px solid #D4D4D8;
     border-radius: var(--radius-sketch-sm);
     overflow: hidden;
-    box-shadow: var(--shadow-ink);
     background: #FAFAFA;
   }
 
@@ -273,48 +455,44 @@
     object-fit: cover;
   }
 
-  .bottom-grid {
+  .reading-stack {
     display: grid;
-    grid-template-columns: 1.35fr minmax(280px, 380px);
-    gap: 1.25rem;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 1.35rem;
     align-items: start;
   }
 
   @media (max-width: 860px) {
-    .bottom-grid {
+    .reading-stack {
       grid-template-columns: 1fr;
     }
   }
 
-  .left-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
   .lesson-detail h2 {
-    font-size: 1.4rem;
-    margin-bottom: 0.6rem;
+    font-size: 1.45rem;
+    margin-bottom: 0.75rem;
   }
 
   .takeaway-list {
     margin: 0;
-    padding-left: 1.2rem;
+    padding-left: 1.25rem;
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
-    font-size: 0.92rem;
+    gap: 0.6rem;
+    font-size: 0.94rem;
+    line-height: 1.6;
   }
 
   .q-text {
-    margin: 0 0 0.65rem;
-    font-size: 0.92rem;
+    margin: 0 0 0.85rem;
+    font-size: 0.95rem;
+    line-height: 1.55;
   }
 
   .q-opts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.45rem;
+    gap: 0.55rem;
   }
 
   @media (max-width: 640px) {
@@ -325,16 +503,19 @@
 
   .opt-btn {
     text-align: left;
-    padding: 0.5rem 0.75rem;
-    border: 1.5px solid var(--line-dashed);
+    padding: 0.65rem 0.85rem;
+    border: 1px solid #D4D4D8;
     border-radius: var(--radius-sketch-sm);
-    background: #FFFFFF;
+    background: var(--paper);
     cursor: pointer;
-    font-size: 0.86rem;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    transition: border-color 140ms ease, background 140ms ease;
   }
 
   .opt-btn:hover {
     border-color: var(--ink);
+    background: #FFFFFF;
   }
 
   .opt-btn.correct {
@@ -351,10 +532,11 @@
   }
 
   .q-explain {
-    margin-top: 0.65rem;
-    font-size: 0.85rem;
-    padding: 0.5rem 0.7rem;
-    border-radius: 6px;
+    margin-top: 0.8rem;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
     background: var(--warning-bg);
     color: var(--warning-ink);
   }
@@ -364,9 +546,16 @@
     color: var(--success-ink);
   }
 
-  .note-panel {
+  .drawer-sub {
+    margin: 0 0 0.75rem;
+    font-size: 0.88rem;
+    color: var(--ink-secondary);
+  }
+
+  .drawer-actions {
     display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.85rem;
   }
 </style>
